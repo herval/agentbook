@@ -83,7 +83,7 @@ const kinds = [
   { key: "wip", kind: "WIP", name: "Hive in prod v0", at: "2026-10-29" },
   { key: "page", kind: "Page", name: "Hive: runs", at: "2026-10-28" },
   { key: "group", kind: "Group", name: "Hive crew", at: "2026-10-27" },
-  { key: "routine", kind: "Routine", name: "Hive run digest", at: "2026-10-20" },
+  { key: "routine", kind: "Flow", name: "Hive run digest", at: "2026-10-20" },
   { key: "thread", kind: "Thread", name: "Hive routines: per-run history", at: "2026-10-26" },
 ];
 check(keys("hive", kinds).join() === "thread,routine,wip,page,group,task,worktree", "threads and routines, then pages, groups and WIP, then tasks, then worktrees");

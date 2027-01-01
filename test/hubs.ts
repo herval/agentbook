@@ -588,6 +588,19 @@ try {
   check(runFromA.status === 200, `running from alpha still works without re-signing (${runFromA.status} ${runFromA.error || ""})`);
   check(await until(async () => (await okRunsOn(A)) >= 3 && (await okRunsOn(B)) >= 3, 20e3), "and gamma accepts the run from alpha too, syncing to both hubs");
   check((await liveSignedOn(B)) === true && (await liveSignedOn(A)) === true, "syncing alpha's run back to beta preserves both hubs' signatures");
+  const clock = (await routineOn(B)).historyOn;
+  const history = `/api/flow-runs?routine=${encodeURIComponent(routine.id)}`;
+  const peer = await get(B, history + `&source=${encodeURIComponent(clock)}`);
+  check(!!clock && peer.status === 200 && peer.runs.some((r: Json) => r.routine === routine.id && r.post === "gamma-1"),
+    `beta reads the schedule owner's history with beta's thread ids (${clock} ${peer.status} ${peer.error || ""})`);
+  const missingFlow = JSON.stringify([id.gamma, "old"]);
+  const partial = await overIrohAs(loginOf("beta"), loginOf(clock), "/api/cli/mesh/flow-runs", {
+    flows: [JSON.stringify([id.gamma, routine.id]), missingFlow], before: "",
+  });
+  check(partial.status === 200 && partial.runs?.length >= 3 && partial.missing?.length === 1 && partial.missing[0] === missingFlow,
+    `an expired peer reference leaves the other history readable (${partial.status}, ${JSON.stringify(partial.missing)})`);
+  check((await get(B, history + "&source=unlinked")).status === 404 && (await post(B, "/api/cli/mesh/flow-runs", {})).status === 403,
+    "a browser cannot pick an unrelated source or read the machine endpoint");
   const rowOf = async (name: string) => ((await get(A, "/api/devices")).devices || []).find((d: Json) => d.name === name) || null;
   check(await until(async () => (await rowOf("gamma"))?.sent && Object.values((await rowOf("gamma")).sent).every((x: Json) => x.behind === 0), 20e3), `alpha's Machines says each hub has all of gamma (${JSON.stringify((await rowOf("gamma"))?.sent)})`);
   const gone = await post(A, "/api/mesh/gamma/unlink", {});

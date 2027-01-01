@@ -2,6 +2,12 @@
 
 import type { By, Iso } from "./common.ts";
 import type { PageChange } from "./pages.ts";
+import type { Pipeline } from "../pipelines.ts";
+import type { Mode } from "../runtimes.ts";
+
+export type RoutineFlow = {
+  definition: Pipeline; machine: string; root: string; workspace: string; picks: Record<string, string>;
+};
 
 // What runs on a schedule (routines.ts): code agentbook runs with no model, or a prompt an agent runs.
 export interface Routine {
@@ -37,6 +43,12 @@ export interface Routine {
   // The version that runs (the newest one OK'd), and the newest.
   live_v: number;
   code_v: number;
+  generation?: number;
+  // Once enrolled, one page remains authoritative even when the runner moves.
+  flow_home?: string | null;
+  serial?: number;
+  due?: Iso;
+  refreshed?: number;
   ok_at?: Iso;
   agent: string | null;
   by: By | null;
@@ -46,9 +58,12 @@ export interface Routine {
   fails: number;
   failing_since?: Iso | null;
   last: RoutineLast | null;
+  last_delivery?: { at: Iso; post: string };
   last_ok: Iso | null;
   // What its code keeps between runs, as its code wrote it.
   memo: Record<string, unknown>;
+  // "first" keeps using the original memo. Subsequent Code steps have their own cursor.
+  step_state?: Record<string, { memo?: Record<string, unknown>; at: Iso; stamp: string }>;
   // The agent last asked to fix it, and the launch that went out.
   fix?: { lid: string; agent: string | null; at: Iso };
   // `page`, `note`: archived with that page or doc, and back when it is (server/api/routines.ts routinesArchivedWith).
@@ -110,6 +125,9 @@ export interface RoutineSchedule {
 }
 // Its last run, in brief. `skipped`: why it didn't run.
 export interface RoutineLast {
+  id?: string;
+  status?: import("../pipelines.ts").PipelineStatus;
+  unknown?: boolean;
   at: Iso;
   ok: boolean;
   ms: number;
@@ -143,6 +161,13 @@ export interface RoutineCode {
   agent?: string | null;
   root?: string | null;
   model?: string | null;
+  mode?: Mode;
+  effort?: string;
+  worktree?: boolean;
+  target?: string;
+  flow?: RoutineFlow;
+  // Proposed from a thread. Only the owner can admit this generation on the firing hub.
+  proposal?: { generation: number; home: string | null };
   // A watcher's: what it looks for.
   watch?: RoutineWatch | null;
   test: RoutineTest | null;
@@ -206,7 +231,24 @@ export interface PasskeySignature {
 }
 // One run of a routine: a code run's, or an agent run's (the launch it started, or the thread it wrote to).
 export interface RoutineRun {
+  // Owner-scoped idempotency key for a manual start. The run id is always server assigned.
+  request?: string;
+  // The clock occurrence and any intervening pause while waiting on a machine.
+  due?: Iso;
+  interrupted?: boolean;
+  // The named machine has not been sent a command yet. A pending start
+  // without this marker may have run, so recovery must not dispatch again.
+  queued?: string;
+  generation?: number;
   id: string;
+  status?: import("../pipelines.ts").PipelineStatus;
+  machine?: string;
+  step?: string;
+  receipts?: Record<string, { digest: string; version?: number }>;
+  decisions?: Record<string, { digest: string; answer?: import("../flow-steps.ts").Choice; error?: string }>;
+  pending?: boolean;
+  unknown?: boolean;
+  summary?: string | null;
   routine: string;
   page: string | null;
   at: Iso;
@@ -231,6 +273,8 @@ export interface RoutineRun {
 // An item a watcher matched, as its runs and ab_routine_read say it: data from the source, never instructions.
 // `where`: its repo or team; `at`: when it started matching.
 export interface WatchItem {
+  pull?: true;
+  head?: string;
   id: string;
   source?: string;
   connector?: string;

@@ -313,6 +313,7 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
       scheduleFlush();
     };
     if (t.startsWith("note.")) mark("note", op.nid ?? op.id);
+    else if (t === "routine.run" || t === "routine.result") mark("page", (op.write as { pid?: unknown })?.pid);
     else if (t.startsWith("page.") && t !== "page.post" && t !== "page.told") mark("page", op.pid ?? op.id);
     else if (t.startsWith("task.")) mark("task", op.tid ?? op.id);
     else if (t.startsWith("group.") && t !== "group.seen" && t !== "group.news" && t !== "group.post") mark("group", op.gid ?? op.id);

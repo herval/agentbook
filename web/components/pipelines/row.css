@@ -118,6 +118,15 @@
 
 /* ---------- what you do on one ---------- */
 :is(.pw-ask, .pw-bad) .cmt-form { margin: 10px 0 0; padding: 0; border: 0; }
+.pw-evidence { margin-block: 10px; font-size: .84rem; overflow-wrap: anywhere; }
+.pw-evidence button { margin-inline-start: 8px; }
+.pw-compare { width: 100%; table-layout: fixed; border-spacing: 0; background: var(--card); border: 1px solid var(--edge); border-radius: 8px; }
+.pw-compare :is(th, td) { padding: 6px 9px; text-align: start; vertical-align: top; }
+.pw-compare thead { color: var(--ink-2); }
+.pw-compare tbody :is(th, td) { border-top: 1px solid var(--edge); }
+.pw-compare :is(th, td) { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pw-compare + details summary { cursor: pointer; padding-block: 8px; }
+.pw-evidence pre, .pw-how > pre { max-height: 14rem; overflow: auto; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 :is(.pw-ask, .pw-bad) .text-box { background: var(--card) !important; }
 .pw-bad .cm-words { margin-top: 4px; color: var(--ink-2); font-size: .875rem; }
 .pw-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }

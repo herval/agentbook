@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import os from "node:os";
 import type { State } from "../../shared/types.ts";
 import type { Pipeline, PipelineFile, PipelineHow, PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
 import { readPipeline } from "../../shared/pipeline-draft.ts";
@@ -6,7 +7,7 @@ import { PIPELINE_FILES, PIPELINE_KINDS, harnessName, lastVisit, modeOf, pending
 import { unaccepted } from "../../shared/full-access.ts";
 import { MODE_NAMES, capsOf, isMode } from "../../shared/runtimes.ts";
 import type { Mode } from "../../shared/runtimes.ts";
-import { PipelineHistory } from "../../shared/storage/pipelines.ts";
+import { PipelineHistory, type Writer } from "../../shared/storage/pipelines.ts";
 import { PASSING_ERRORS, conversationOf, warm } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
 import { plural } from "../../shared/text.ts";
@@ -14,6 +15,12 @@ import { createAsks, type Work } from "./asks.ts";
 import { action, begin, change, evidence, expected, failed, hours, instruction, led, report, type Start, type Step } from "./engine.ts";
 import { createSchedules } from "./schedules.ts";
 import type { RunThreads } from "./thread.ts";
+import { localStep, needsFlows, PIPELINE_AGENT, writesFolder } from "../../shared/pipelines.ts";
+import { folderQueue, makeTree, pinHead, treePath, removeCleanTree, missingTree } from "./folders.ts";
+import { keepTrees } from "./trees.ts";
+import { perform, resolveDelivery, reviewDelivery, type Execute } from "./local.ts";
+import { digestOf } from "../../shared/signed.ts";
+import { folderId } from "../../shared/hash.ts";
 
 const HOUR = 3600e3;
 // A prompt and what goes with it are one argument of the agent's command, which
@@ -27,6 +34,12 @@ const STARTS = 180000;
 
 type Reply = { error?: string; status?: number };
 type Services = {
+  confirm?: (claim: import("../../shared/flow-steps.ts").Admission) => Promise<{ accepted?: boolean; error?: string }>;
+  execute?: Execute;
+  clean?: <T>(value: T) => T;
+  contact?: import("../../shared/flow-steps.ts").Contact;
+  // Recheck the machine's local restrictions when a step finally runs.
+  allow?: (r: Run, cwd: string) => Promise<void>;
   state: State;
   storage: Storage;
   start: (args: Record<string, unknown>) => Promise<Reply>;
@@ -34,7 +47,7 @@ type Services = {
   withdraw: (post: string, mid: string) => void;
   stop: (post: string) => Promise<Reply>;
   // Whether the thread has work going between its turns: a subagent, a command.
-  going: (post: string) => boolean;
+  going: (post: string, transientOnly?: boolean) => boolean;
   // What a pipeline calls an agent (harnessOf), or "" for one this machine no longer has. And the modes its threads
   // can start in: none for one that has no say in that.
   harness: (agent: string) => string;
@@ -53,7 +66,7 @@ type Services = {
   changed: () => void;
 };
 
-export function createPipelines({ state, storage, start, deliver, withdraw, stop, going, harness, modes, accept, threads, fileAt, notice, permit, changed }: Services) {
+export function createPipelines({ state, storage, start, deliver, withdraw, stop, going, harness, modes, accept, threads, fileAt, notice, permit, changed, execute, allow, contact, confirm, clean }: Services) {
   const db = () => storage.use(PipelineHistory);
   // What became of a run: on its own thread or, for one from before those, a line on its current step's.
   function tell(r: Run, line: string) {
@@ -75,8 +88,19 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return s;
   }
 
+  function markDelivery(r: Run) {
+    if (!runStage(r).script) return;
+    const visit = lastVisit(r);
+    if (db().pending(r.id, r.visits.length - 1)) visit.saved = true;
+    else {
+      delete visit.saved;
+      delete visit.deliveryBase;
+    }
+  }
+
   function saveFailure(r: Run, message: string) {
     idle.delete(r.id);
+    markDelivery(r);
     failed(r, message);
     db().save(r, coming(r));
     if (r.post && r.message) withdraw(r.post, r.message);
@@ -175,6 +199,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // Whether the step's agent has no turn going and starts one by itself: its
   // thread is starting, wakes with the message in hand, or goes on after a pause.
   function coming(r: Run) {
+    if (localStep(runStage(r)) || r.waitingFor) return false;
     const s = assigned(r);
     if (!s) return !r.post && !state.launches[r.lid]?.error;
     return !s.busy && (!(Date.parse(s.turn_started) >= Date.parse(r.turnRequested)) || cutOff(s) || going(s.id));
@@ -218,6 +243,20 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     // Its step's thread is there since the last look, or this machine stopped before saying so.
     if (r.thread && (r.status === "running" || (r.status !== "waiting" && state.sessions[r.thread]))) threads.show(r);
     if (r.status !== "running") return r;
+    if (dispatching.has(ticket(r))) {
+      if (r.waitingFor && Date.now() - Date.parse(r.turnRequested) >= hours(r) * HOUR)
+        saveFailure(r, "Another step still owns the folder. Stop the other run or retry in a worktree.");
+      return r;
+    }
+    if (r.waitingFor || (restarting && r.baseCommit && runStage(r).worktree && !r.tree && !state.launches[r.lid]) ||
+        (runStage(r).script && db().pending(r.id, r.visits.length - 1))) {
+      void send(r);
+      return r;
+    }
+    if (localStep(runStage(r))) {
+      saveFailure(r, "The step was interrupted. Check for external changes before retrying.");
+      return r;
+    }
     keepReceipt(r);
     const message = delivery(r);
     const why = lost(r, s);
@@ -234,11 +273,30 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return r;
   }
 
-  function detail({ root, workspace, lid, turnRequested, message, released, ...run }: Run): PipelineRun {
+  function detail({ root, workspace, lid, turnRequested, message, released, tree, baseCommit, waitingFor, treeFrom, ...run }: Run): PipelineRun {
     return { ...run, visits: run.visits.map((v) => v.files ? { ...v, files: v.files.map(({ id, name }) => ({ id, name })) } : v) };
   }
 
-  async function read({ root, view, path, revision, id, before, filter }) {
+  async function read({ root, view, path, revision, id, before, filter, preview = false, storage = false }, allowed?: (root: string) => Promise<boolean>) {
+    if (view === "history") {
+      if (!allowed) throw Error("History unavailable.");
+      if (storage) {
+        let bytes = 0;
+        for (const row of db().sizes()) if (await allowed(row.root)) bytes += row.bytes;
+        return { bytes };
+      }
+      if (id) {
+        const r = db().get(id, true);
+        if (!r || r.pipeline?.startsWith("routine:") || !await allowed(r.root)) throw Error("Run unavailable.");
+        return { run: detail(r) };
+      }
+      const page = db().history(before, filter);
+      const roots = new Map<string, boolean>();
+      for (const x of page.runs) if (!roots.has(x.root)) roots.set(x.root, await allowed(x.root));
+      return { next: page.next, gaps: [...roots.values()].filter((v) => !v).length, runs: page.runs.flatMap((x) =>
+        roots.get(x.root) ? [{ ...x.s, folder: folderId(x.root), workspace: x.workspace }] : []) };
+    }
+    if (view === "trees") return trees.list(root, id, preview);
     if (view === "runs") {
       const page = db().list(root, before, filter);
       // A reconciliation can move a row to another page or change status.
@@ -251,8 +309,25 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       }
       return changed ? db().list(root, before, filter) : page;
     }
-    if (view === "run") return { run: detail(current(root, id)) };
+    if (view === "run") {
+      const run = current(root, id);
+      if (!preview) return { run: detail(run) };
+      return { saved: await reviewDelivery(db(), run, contact) };
+    }
     if (view === "ask") return { ask: asks.read(root, id) };
+    if (view === "tools") {
+      const { createMcp, mcpServers } = await import("../mcp-client.ts");
+      const servers = Object.entries(mcpServers(root)).filter(([name, s]) =>
+        name.length <= 120 && /^[\w.-]+$/.test(name) && s?.url && (!s.type || s.type === "http")).map(([name]) => name);
+      if (!id) return { names: servers.sort() };
+      if (!servers.includes(id)) throw Error("Choose a configured HTTP connector.");
+      // Only list tools for a server the owner explicitly chose. No arguments,
+      // config, tool results or credentials go to the page.
+      try {
+        const tools = await createMcp().tools(id, { root });
+        return { names: tools.map((t) => t.name).filter((n) => /^[\w.-]{1,120}$/.test(n)).sort().slice(0, 500) };
+      } catch { throw Error(`Couldn’t list tools on ${id}. Check the connection.`); }
+    }
     // What the repository has, to import: nothing else reads the files.
     const repo = await checkout(root, revision);
     return view === "catalog" ? repo.catalog() : repo.read(path);
@@ -267,6 +342,12 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // One that has no modes asks where it asks, and nothing keeps it from changing files.
   const offers = (id: string): readonly Mode[] => (modes(id).length ? modes(id) : ["ask"]);
   function agent(r: Run, stage = r.stage) {
+    const step = runStage(r, stage);
+    if (localStep(step)) {
+      if (stepAgent(r, stage) !== PIPELINE_AGENT) throw Error("Code and approvals run without an agent.");
+      if (step.script && !execute) throw Error("Update agentbook-cli to run Code.");
+      return;
+    }
     const a = state.agents[stepAgent(r, stage)];
     if (!active(a)) throw Error(a ? `${a.name} isn't active on this machine.` : `The agent of ${stepName(r, stage)} isn't on this machine any more.`);
     const w = workerOf(r, stage);
@@ -290,6 +371,14 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   function prepare(r: Run) {
     agent(r);
     delete r.released;
+    delete r.waitingFor;
+    if (localStep(runStage(r))) {
+      delete r.message;
+      delete r.post;
+      r.lid = "";
+      r.turnRequested = new Date().toISOString();
+      return;
+    }
     const s = r.post && assigned(r);
     // A message to an ended Claude Code thread goes in with a launch of its
     // own, which has no ticket. Its worker goes on in a new thread instead.
@@ -314,8 +403,173 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return [said, ...from.decisions.map((d) => d.answer)].filter(Boolean).join("\n\n");
   }
 
-  // Give the current step to its agent, once the run says so on disk. `anew`: how its person started it again.
+  // A visit remains in dispatch while preparing the checkout or running Code.
+  // Work in the current folder has a lease until the worker actually goes idle.
+  const acquire = folderQueue();
+  // One memo per stable Code step, independent of checkout leases. This also
+  // serializes scripts whose only external access is fetch.
+  const reserveMemo = folderQueue((scope) => scope);
+  const leases = new Map<string, { r: Writer; release: () => void }>();
+  const scripts = new Map<string, AbortController>();
+  const cleanLater = new Set<string>();
+  const dispatching = new Set<string>();
+  const ticket = (r: Run) => r.id + "/" + r.version;
+  const valid = (r: Pick<Run, "id" | "version">) => db().get(r.id)?.version === r.version;
+  function refresh(r: Run) {
+    const current = db().get(r.id);
+    if (current?.version !== r.version) return false;
+    r.agents = current.agents;
+    r.changed = current.changed;
+    return true;
+  }
+  const trees = keepTrees({
+    db, show: (r) => threads.show(r),
+    idle: (id, tree) => {
+      if ([...leases.values()].some(({ r }) => r.id === id || r.cwd === tree.cwd) ||
+          [...dispatching].some((k) => k.startsWith(id + "/"))) return false;
+      return !Object.values(state.sessions).some((s) => (s.cwd === tree.cwd || s.root === tree.cwd ||
+        s.cwd?.startsWith(tree.cwd + "/")) && (s.busy || going(s.id)));
+    },
+  });
+  async function tidy(r: Run) {
+    if (!r?.tree || !trees.settled(r)) return;
+    if (r.visits.some((v) => v.post && state.sessions[v.post] && (state.sessions[v.post].busy || going(v.post))) ||
+        [...dispatching].some((k) => k.startsWith(r.id + "/"))) {
+      cleanLater.add(r.id);
+      return;
+    }
+    cleanLater.delete(r.id);
+    await trees.tidy(r.root, { id: r.id, tree: r.tree, at: r.started, run: r });
+  }
+  // Restore every writer before any waiting start is reconsidered. A release
+  // must follow the worker, even if the run already moved on or was stopped.
+  function restoreWriters() {
+    for (const { ticket: key, writer } of db().writers()) {
+      if (leases.has(key)) continue;
+      const pending = acquire(writer.cwd, writer.id, () => {});
+      leases.set(key, { r: writer, release: () => void pending.then((release) => release()) });
+    }
+    for (const id of db().trees()) void tidy(db().get(id));
+  }
+  function reap() {
+    for (const id of cleanLater) void tidy(db().get(id));
+    for (const [id, { r, release }] of leases) {
+      if (dispatching.has(id) || valid(r)) continue;
+      const s = threadOf(r);
+      if (s?.busy) continue;
+      // A development server can stay up while the next step uses the same checkout.
+      // Between runs, wait for commands that can still be editing.
+      if (s && going(s.id, true) && db().get(r.id)?.waitingFor !== r.id) continue;
+      if (!s && r.lid && state.launches[r.lid] && !state.launches[r.lid].error && Date.now() - Date.parse(r.turnRequested) < STARTS) continue;
+      db().release(id);
+      leases.delete(id);
+      release();
+      void tidy(db().get(r.id));
+    }
+  }
+  async function pin(r: Run) {
+    if (!r.baseCommit && r.definition.graph.stages.some((s) => s.worktree)) r.baseCommit = await pinHead(r.root);
+  }
+  async function dispatch(r: Run, anew: string) {
+    const key = ticket(r);
+    if (dispatching.has(key)) return;
+    const s = runStage(r);
+    dispatching.add(key);
+    let release: () => void;
+    let releaseMemo: () => void;
+    try {
+      let cwd = r.root || os.homedir();
+      const delivering = !!s.script && !!db().pending(r.id, r.visits.length - 1);
+      if (!delivering && s.worktree) {
+        if (!r.tree) {
+          const tree = await makeTree(r.root, r.id, r.baseCommit || await pinHead(r.root));
+          if (!refresh(r)) { await removeCleanTree(r.root, tree); return; }
+          r.tree = tree;
+          db().note(r);
+        }
+        cwd = await treePath(r.tree);
+      }
+      if (!refresh(r)) return;
+      const waiting = (other: string) => {
+        r.waitingFor = other;
+        db().note(r);
+        threads.show(r);
+      };
+      if (s.script) {
+        const scope = [r.pipeline?.startsWith("routine:") ? "" : r.root, r.pipeline || r.path, s.id];
+        releaseMemo = await reserveMemo(JSON.stringify(scope), r.id, waiting);
+        if (!refresh(r)) return;
+      }
+      const enter = async () => {
+        if (writesFolder(s, modeOf(workerOf(r)))) {
+          reap();
+          release = await acquire(cwd, r.id, waiting);
+        }
+        if (!refresh(r)) throw Error("The run changed before the step.");
+        if (allow) await allow(r, cwd);
+        if (!refresh(r)) throw Error("The run changed before the step.");
+        if (r.waitingFor) {
+          delete r.waitingFor;
+          db().note(r);
+          threads.show(r);
+        }
+      };
+      if (!localStep(s)) await enter();
+      if (!refresh(r)) return;
+      agent(r);
+      delete r.waitingFor;
+      r.turnRequested = new Date().toISOString();
+      db().note(r);
+      threads.show(r);
+      if (localStep(s)) {
+        const abort = new AbortController();
+        if (s.script || s.decide) scripts.set(key, abort);
+        const save = await perform(db(), r, cwd, execute, abort.signal, contact, {
+          enter, clean, release: () => { release?.(); release = undefined; },
+        });
+        if (db().get(r.id)?.version !== r.version - 1) return;
+        let problem = "";
+        try { if (r.status === "running") prepare(r); } catch (e) { problem = e.message; }
+        if (!save()) return;
+        if (problem) return saveFailure(r, problem);
+        tell(r, outcome(r));
+        if (r.status === "running") void send(r);
+        else void tidy(r);
+        return;
+      }
+      if (release) {
+        leases.set(key, { r: db().hold(key, r, cwd), release });
+        release = undefined;
+      }
+      await sendAgent(r, anew, cwd);
+    } finally {
+      release?.();
+      releaseMemo?.();
+      scripts.delete(key);
+      dispatching.delete(key);
+      reap();
+    }
+  }
   async function send(r: Run, anew = "") {
+    const { version } = r;
+    try {
+      if (needsFlows(r.definition) || modeOf(workerOf(r)) !== "plan") await dispatch(r, anew);
+      else await sendAgent(r, anew, r.root);
+    } catch (e) {
+      const pending = db().get(r.id);
+      if (pending?.status === "running" && pending.version === version) {
+        if (lastVisit(r).log) lastVisit(pending).log = lastVisit(r).log;
+        saveFailure(pending, e.message);
+      }
+    }
+  }
+  // A queued visit is durable. Release the command and the scheduler promptly.
+  async function launch(r: Run, anew = "") {
+    const sent = send(r, anew);
+    if (!r.waitingFor && !needsFlows(r.definition)) await sent;
+  }
+  // Give the current step to its agent, once the run says so on disk. `anew`: how its person started it again.
+  async function sendAgent(r: Run, anew: string, cwd: string) {
     const { version } = r;
     const fresh = !r.post;
     try {
@@ -328,20 +582,21 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       const since = r.visits.slice(r.visits.findLastIndex(led) + 1).flatMap((v) => v.said || []);
       const approved = decisions.length && `${decisions.at(-1).to ? "Sent back" : "Approved"} · ${decisions.map((d) => [title(d.gate), d.answer].filter(Boolean).join(" — ")).join("\n")}`;
       // Its input stands bare in the thread, for people. A short one passes for a stray word to the agent.
-      const typed = r.input && `Above, after the first line, is the run's input, as the person typed it${approved || since.length ? ", and then what they answered since" : ""}.`;
+      const raw = runStage(r).inputKey || runStage(r).inputFrom || r.definition.graph.stages.some(localStep) ? "" : r.input;
+      const typed = raw && `Above, after the first line, is the run's input, as the person typed it${approved || since.length ? ", and then what they answered since" : ""}.`;
       const about = fresh ? [typed, `Agentbook pipeline · ${r.name}${r.v ? ` v${r.v}` : ""}`, several && (r.thread ? `This thread has one of its ${r.definition.graph.stages.length} steps, ${stepName(r)}. The others have threads of their own.` : `You are its worker ${id}.`), instructions] : [];
       const step = instruction(r);
       const told = [...about, step].filter(Boolean).join("\n\n");
       const note = [...about, evidence(r, NOTE - told.length, fileAt), step].filter(Boolean).join("\n\n");
       const prompt = fresh
-        ? [`Run ${r.name}${several ? ` · ${stepName(r)}` : ""}`, r.input, approved, ...since.map((x) => `Retry · ${x}`)].filter(Boolean).join("\n\n")
+        ? [`Run ${r.name}${several ? ` · ${stepName(r)}` : ""}`, raw, approved, ...since.map((x) => `Retry · ${x}`)].filter(Boolean).join("\n\n")
         : r.thread ? [anew || again(r), lastVisit(r).said].filter(Boolean).join("\n\n")
         : [anew, approved].filter(Boolean).join("\n") || `Next step · ${stepName(r)}`;
       if (prompt.length > PROMPT) throw Error("Your text is too long to send.");
       if (note.length > NOTE) throw Error(`The instructions of ${stepName(r)} are too long to send.`);
       let outcome: Reply;
       if (fresh) {
-        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, mode, locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
+        outcome = await start({ agent: r.agent, root: cwd, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, mode, locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
       } else {
         sending.add(r.message);
         try {
@@ -368,18 +623,24 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
 
   // A run of a definition, with every agent it needs here.
   function ready(a: Start, definition: Pipeline) {
+    if (!a.claim && definition.graph.stages.some((s) => s.decide)) throw Error("Add Decide to a flow with a page-owned trigger.");
+    if (!a.root && (!a.claim || a.workspace !== "flows" || definition.graph.stages.some((s) => !localStep(s) || s.worktree)))
+      throw Error("Choose a checkout for the flow.");
     const r = begin(a, definition, randomUUID());
     for (const { id } of definition.graph.stages) agent(r, id);
     return r;
   }
 
   const schedules = createSchedules({
-    db, ready, permit, changed,
-    async launch(r) {
-      prepare(r);
-      db().save(r);
+    db, ready, prepare, pin, permit, changed,
+    async launch(r, previous) {
+      if (previous) {
+        const old = db().get(previous.id);
+        threads.show(old);
+        void tidy(old);
+      }
       threads.show(r);
-      await send(r);
+      await launch(r);
     },
   });
 
@@ -392,9 +653,74 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // What the page hears of a command: the run, and the thread to show for it.
   const answer = ({ id, thread }: Run) => ({ id, ...(thread ? { thread } : {}) });
 
-  async function command(a: Start, by: string) {
+  // A page-owned clock submits one occurrence. Staging checks every worker but
+  // cannot start a run, create another clock, or invalidate a live generation.
+  function beforePermission(a: Start) {
+    if (a?.claim?.cause !== "schedule" || typeof a.root !== "string" || typeof a.pipeline !== "string") return;
+    const id = db().open(a.root, a.pipeline, "schedule");
+    const run = id && db().get(id);
+    return run ? { id: run.id, version: run.version, status: run.status } : null;
+  }
+  async function fromRoutine(a: Start, before: ReturnType<typeof beforePermission>) {
+    const { rid, cause, generation, machine, at, head } = a.claim;
+    if (a.action !== "run" || a.pipeline !== "routine:" + rid || !a.flows || !a.picks || a.version !== 0 || !a.v || !machine ||
+        !Number.isSafeInteger(generation) || generation < 1 || !["schedule", "watch", "manual", "stage"].includes(cause)) throw Error("Invalid flow start.");
+    const definition = readPipeline(a.definition);
+    const digest = digestOf({ definition, root: a.root, workspace: a.workspace, picks: a.picks, v: a.v });
+    const occurrence = cause === "schedule" ? "due/" + at : cause + "/" + a.id;
+    const prior = db().prior(a.pipeline, occurrence);
+    if (prior) return answer(prior);
+    const r = ready(a, definition);
+    if (cause === "stage") {
+      await pin(r);
+      db().stage(a.pipeline, generation, digest);
+      return { id: a.id, staged: true };
+    }
+    if (cause === "schedule" && (!at || !Number.isFinite(Date.parse(at)))) throw Error("Missing scheduled start.");
+    if ((head || a.claim.repo || a.input) && cause !== "watch") throw Error("Only a watch accepts a source item.");
+    if (cause === "watch") {
+      const item = JSON.parse(a.input || "null");
+      const pinned = item?.pull && definition.graph.stages.some((s) => s.worktree);
+      if (!item?.id || (pinned ? (!head || head !== item.head || a.claim.repo !== item.where) : head || a.claim.repo))
+        throw Error("The watched item changed before the start.");
+    }
+    if (cause === "schedule") r.automation = "schedule";
+    const open = r.automation && db().open(r.root, r.pipeline, r.automation);
+    const old = open && db().get(open);
+    if (r.automation && (before?.id !== old?.id || before?.version !== old?.version || before?.status !== old?.status))
+      return { id: a.id, skipped: "The previous approval changed." };
+    if (old && old.status !== "waiting") return { id: a.id, skipped: "The previous run is still working." };
+    if (head && definition.graph.stages.some((s) => s.worktree)) r.baseCommit = await pinHead(a.root, head, a.claim.repo);
+    else await pin(r);
+    if (confirm) {
+      const source = cause === "watch" ? digestOf({ input: a.input, head, repo: a.claim.repo }) : undefined;
+      const answer = await confirm({ rid, id: a.id, generation, v: a.v, digest, cause, at, source });
+      if (!answer?.accepted) throw Error(answer?.error || "The flow changed before the start.");
+    }
+    const duplicate = db().prior(a.pipeline, occurrence);
+    if (duplicate) return answer(duplicate);
+    if (old && db().get(old.id)?.version !== old.version) return { id: a.id, skipped: "The previous approval changed." };
+    prepare(r);
+    db().admit(r, old || undefined, undefined, { generation, digest, occurrence });
+    if (old) {
+      const closed = db().get(old.id);
+      threads.show(closed);
+      void tidy(closed);
+    }
+    threads.show(r);
+    void send(r);
+    return answer(r);
+  }
+
+  async function command(a: Start, by: string, before = beforePermission(a)) {
     if (a.action === "stop" && asks.has(a.id)) return asks.end(a.id);
+    if (a.workspace === "flow-scripts" && a.action !== "ask") throw Error("No matching request.");
     if (!/^[a-zA-Z0-9-]{16,80}$/.test(a.id) || !a.workspace) throw Error("Invalid run reference.");
+    if (a.claim) return fromRoutine(a, before);
+    if (a.action === "discard") {
+      if (a.agent !== PIPELINE_AGENT || !a.pipeline || !a.trees?.length || a.id !== a.trees[0].id) throw Error("Choose worktrees to discard.");
+      return trees.discard(a.root, a.pipeline, a.trees);
+    }
     if (a.action === "ask") return asks.ask(a);
     if (a.action === "schedule") return schedules.turn(a, by);
     let r: Run;
@@ -412,6 +738,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
         throw Error("Run ID already in use.");
       }
       r = ready(a, readPipeline(a.definition || (await (await checkout(a.root, a.revision)).read(a.path)).definition));
+      await pin(r);
     } else {
       r = current(a.root, a.id);
       if (a.action === "stop") {
@@ -419,6 +746,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
         return { ...answer(r), ...(warning ? { warning } : {}) };
       }
       if (a.action === "change") {
+        if (a.version !== r.version) throw Error("The run changed. Reload before choosing a model.");
         change(r, a.to, a.how?.agent, howFrom(a.how));
         db().note(r);
         threads.show(r);
@@ -429,12 +757,24 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
         settled(r);
       }
       if (a.accept && !unaccepted(r.error)) throw Error(`Full access isn't what stopped ${stepName(r)}.`);
-      action(r, a, by);
+      const resume = a.action === "retry" && runStage(r).script && db().pending(r.id, r.visits.length - 1);
+      if (a.resolution) {
+        if (!resume) throw Error("No saved result for the step.");
+        resolveDelivery(db(), r, a.resolution);
+      }
+      action(r, a, by, !!resume);
+      if (a.action === "retry" && r.tree && runStage(r).worktree && missingTree(r.tree)) {
+        delete r.tree;
+        delete r.post;
+        delete lastVisit(r).post;
+        r.treeFrom = r.visits.length - 1;
+      }
       if (a.accept) accept(stepAgent(r));
     }
     if (r.status !== "running") {
       db().save(r);
       tell(r, outcome(r));
+      void tidy(r);
       return answer(r);
     }
     try {
@@ -448,7 +788,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     }
     db().save(r);
     if (r.thread) threads.show(r);
-    await send(r, anew);
+    await launch(r, anew);
     return answer(r);
   }
 
@@ -472,8 +812,11 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // Stop a run, and the turn its step's agent is in. A warning, when that one goes on all the same.
   async function halt(r: Run, act = () => action(r, { ...reference(r), action: "stop" }, "")) {
     const was = r.status;
+    const abort = scripts.get(ticket(r));
     act();
+    markDelivery(r);
     db().save(r, was !== "waiting" && coming(r));
+    abort?.abort();
     if (r.post && r.message) withdraw(r.post, r.message);
     tell(r, outcome(r));
     if (was === "running" && r.post && state.sessions[r.post]?.busy) return interrupt(r);
@@ -485,6 +828,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // what it asked before says nothing now.
   async function answered(post: string, { key, value }: { key?: string | null; value?: string | null }, by: string) {
     const r = db().get(post);
+    if (r?.replacedBy && key?.startsWith("pipeline:")) throw Error("A newer run replaced the approval. Open the new run.");
     if (r?.status !== "waiting" || key !== runAsks(r)) return;
     const choice = runChoices(r).find((c) => c.label === value);
     if (choice) await command({ ...reference(r), action: choice.action, ...(choice.edge ? { edge: choice.edge } : {}), ...(choice.to ? { to: choice.to } : {}) }, by);
@@ -540,6 +884,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (r.status !== "running" || r.post === post) {
       db().save(r);
       if (r.thread || r.status !== "running") tell(r, outcome(r));
+      reap();
+      void tidy(r);
       return { instruction: instruction(r) };
     }
     // Another thread has the next step. The result stands whether or not its
@@ -561,6 +907,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   }
 
   function reconcile(restarting = false) {
+    if (restarting) restoreWriters();
+    reap();
     interruptLate();
     asks.sweep();
     for (const { root, id, running } of db().active()) if (running) current(root, id, restarting);
@@ -572,5 +920,5 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   }
 
   const { tick, forget, failing, on } = schedules;
-  return { read, command, step, claimed, answered, stopped, look, edit: asks.edit, reconcile, tick, forget, failing, on };
+  return { read, command, beforePermission, withCodeTree: trees.code, step, claimed, answered, stopped, look, edit: asks.edit, reconcile, reap, tick, forget, failing, on };
 }

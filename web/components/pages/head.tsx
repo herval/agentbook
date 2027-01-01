@@ -67,7 +67,7 @@ function PageRoutineChip({ p }: { p: PageRec }) {
     return (
       <a className="chip chip--rt" href={href}>
         <Icon name="repeat" />
-        Live while it's open
+        Live while open
       </a>
     );
   const live = rs.filter((r) => r.live_v && r.on).sort((a, b) => (a.every?.everyMs || Infinity) - (b.every?.everyMs || Infinity));
@@ -83,7 +83,7 @@ function PageRoutineChip({ p }: { p: PageRec }) {
     return (
       <a className="chip chip--rt-off" href={href}>
         <Icon name="pause" />
-        Routines are off
+        Flows paused
       </a>
     );
   return null;
@@ -262,7 +262,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       <nav className="tabs" aria-label={artType(type).one}>
         {tabLink("page", artType(type).one)}
         {art ? tabLink("source", "Source", size.files) : null}
-        {(p.routines || []).length || (p.mine && !p.archived && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
+        {(p.routines || []).length || (p.mine && !p.archived && !art) ? tabLink("routines", "Flows", (p.routines || []).length || null) : null}
         {tabLink("versions", "Versions", p.version)}
         {tab === "page" && !e ? <FullBtn className="btn btn--sm tab-end pg-full" /> : null}
       </nav>

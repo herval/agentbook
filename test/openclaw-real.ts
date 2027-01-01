@@ -143,6 +143,9 @@ try {
   const installed = await oc("plugins", "install", copy, "--force", "--accept-capabilities");
   check(/Installed plugin: agentbook/.test(installed.stdout + installed.stderr), "openclaw plugins install takes agentbook's plugin", (installed.stdout + installed.stderr).trim().split("\n").slice(-3).join(" | "));
   await oc("config", "set", "plugins.entries.agentbook.hooks.allowConversationAccess", "true");
+  // The fake model calls tools by their exact names. Request direct schemas in
+  // the throwaway gateway. Older gateways already send them and reject the key.
+  await oc("config", "set", "tools.toolSearch", "false");
 
   // In a process group of its own: OpenClaw runs the gateway in a child process (openclaw-gateway), stopped with it.
   gateway = spawnTied(NODE, [ENTRY, "gateway", "run", "--port", String(GW_PORT)], { env: ocEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });

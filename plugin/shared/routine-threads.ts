@@ -122,6 +122,10 @@ export function agentRoutineNote({ kind, job, routine: r = null, runs = [] }: { 
 // What its agent is told about one of agentbook's routines (routineDetail): how it's set up and how its last runs
 // went, and that ab_routine_read and ab_routine_write read and change it, with the person's OK.
 export function myRoutineNote(r: MyRoutine): string {
+  if (r.generation || r.versions?.some((v) => v.flow)) return [
+    `This thread is on the flow "${r.name}" (id ${r.id}), ${r.when}. ${r.archived ? "Archived." : r.live_v ? `Approved v${r.live_v}, ${r.on ? "on" : "paused"}.` : "Waiting for the first approval."}`,
+    `Use ab_flow_read with flow "${r.id}" to see its current draft and base, then ab_flow_write with the same flow and base to propose complete steps. test:true validates without running. The owner reviews the proposal in Flows. ${NOT_IT}`,
+  ].join("\n");
   const out = [`This thread is on agentbook's routine "${r.name}" (id ${r.id}): ${r.kind === "agent" ? `an agent routine${r.runs_as ? ` run by ${r.runs_as}` : ""}` : "code, with no model"}, ${r.when || "no schedule"}; ${r.archived ? "removed (archived)" : !r.live_v ? "not OK'd yet" : r.on ? "on" : "paused"}. Here's how it stands; it's what the person sees on its page.`];
   if (r.about) out.push(`- About it: ${line(r.about)}`);
   if (r.page) out.push(r.keeps?.length ? `- It keeps widgets on the dashboard ${r.page}: ${r.keeps.join(", ")}.` : `- It's for the artifact ${r.page}.`);

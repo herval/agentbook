@@ -285,10 +285,18 @@ try {
   check(backup && !backup.enabled && backup.next === null && backup.schedule.tz === "UTC" && backup.status === "error" && backup.error === "repo access" && backup.place.cowork && backup.place.device === "Claude Desktop (macOS)", "a paused Claude app routine, its UTC schedule, and why its last run failed");
   check(list.routines?.filter((r) => r.group === "loop").length === 3 && list.routines.every((r) => r.group !== "loop" || r.post === "sess-loop"), "and the live loops, each with its post");
 
+  const summary = "/api/agents/claude/routines/trig_digest?history=" + encodeURIComponent(digest.source);
+  const head = await get(summary);
+  const behind = await get(summary + "&before=" + encodeURIComponent(head.next));
+  check(head.runs?.[0]?.id === "cse_run2" && !head.routine && head.next && behind.runs?.[0]?.id === "cse_run1" && !behind.next &&
+    behind.runs[0].status === "error" && behind.runs[0].error === "gh isn't signed in.",
+    "Runs shows the older Claude failure before anyone opens the routine, without returning the instructions");
   const one = await get("/api/agents/claude/routines/trig_digest");
   check(one.routine?.id === "trig_digest" && one.runs?.length === 1 && one.more && one.runs[0].session === "cse_run2" && one.runs[0].status === "ok" && one.runs[0].summary === "One PR merged: #12 Fix login." && one.runs[0].took === 42000 && one.runs[0].url === "https://claude.ai/code/session_run2", "a routine's runs, newest first: how each went and what it said, from its last event");
   const older = await get("/api/agents/claude/routines/trig_digest?offset=1");
   check(older.runs?.length === 1 && older.runs[0].id === "cse_run1" && older.runs[0].status === "error" && older.runs[0].error === "gh isn't signed in." && older.runs[0].manual && apiCalls.some((c) => c.query.cursor === "1"), "older runs come a page at a time, and a run by hand says so");
+  check((await call("/api/agents/claude/routines/trig_digest?history=another-profile")).status === 409,
+    "a stale source cannot read the new Claude account's results");
   const run = await get("/api/agents/claude/routines/trig_digest/run?session=cse_run2");
   check(run.steps?.some((x) => x.kind === "tool" && x.title === "List merged pull requests" && x.done) && run.reply?.text === "One PR merged: #12 Fix login." && run.model === "claude-sonnet-5-5" && run.url === "https://claude.ai/code/session_run2", "a run opens to the steps it took and its reply");
   const stranger = await call("/api/agents/claude/routines/trig_digest/run?session=../../v1/code/triggers");
@@ -307,7 +315,7 @@ try {
   claudeApi.token = "revoked-token";
   const staleRes = await call("/api/agents/claude/routines/trig_digest");
   const staleBody = (await staleRes.json()) as Json;
-  check(staleRes.status === 200 && staleBody.routine?.id === "trig_digest" && Array.isArray(staleBody.runs) && !staleBody.runs.length && /401|bad token/.test(staleBody.error || ""), "claude.ai auth error still opens the cached routine with an error note");
+  check(staleRes.status === 200 && staleBody.routine?.id === "trig_digest" && staleBody.runs?.map((r) => r.id).join() === "cse_run2,cse_run1" && /401|bad token/.test(staleBody.error || ""), "a claude.ai auth error keeps the observed runs available with an error note");
   const badAct = await post("/api/agents/claude/routines/trig_digest", { action: "run" });
   check(badAct.status === 502, `upstream auth error never returns HTTP 401 to the browser (${badAct.status})`);
   claudeApi.token = "test-token";

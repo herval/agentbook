@@ -188,6 +188,7 @@ const changed = (item: string, soon = false) => {
 };
 store.onChange((op) => {
   if ("pid" in op && op.pid && op.t.startsWith("page.") && op.t !== "page.site") changed(`page:${op.pid}`, op.t === "page.archive" || op.t === "page.contributor");
+  if ((op.t === "routine.run" || op.t === "routine.result") && op.write?.pid) changed(`page:${op.write.pid}`);
   if ("nid" in op && op.nid && op.t.startsWith("note.") && op.t !== "note.site") {
     changed(`note:${op.nid}`, op.t === "note.archive" || op.t === "note.person");
     const up = state.notes[op.nid]?.parent;

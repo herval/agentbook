@@ -134,19 +134,16 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
       const schedule = scheduleOfForm(f);
       const prompt = `Keep "${page.title}" up to date ${formScheduleWords(f)}. Read the dashboard with ab_page_read. Use ab_routine_write with schedule "${schedule}" to refresh saved widgets by id. Skip widgets with a query because connectors refresh those automatically. Only include saved widgets a program can fetch. Use test: true to verify the values, then save once for approval. List any saved widgets that still need judgment in cant_keep.`;
       setBusy(true);
-      if (await launchForPage(page, writer, prompt, `Asked ${agentName(writer)} to write the routine.`)) setRoutineUi({ form: null });
+      if (await launchForPage(page, writer, prompt, `Asked ${agentName(writer)} for widget code.`)) setRoutineUi({ form: null });
       setBusy(false);
     };
     return (
       <section className="rtf">
         <form className="rtf-form" onSubmit={submit}>
           <div className="rtf-top">
-            <h2>New routine</h2>
+            <h2>Widget refresh</h2>
           </div>
-          {kinds}
-          <p className="rtf-lede">
-            An agent writes code that fetches the numbers on <b>{page.title}</b> on a schedule, with no model, and tests it. You see what it reaches and its test run, and OK it before it runs. What needs judgment stays with an agent routine.
-          </p>
+          {route.name !== "page" && kinds}
           <dl className="rtf-grid">
             <dt>When</dt>
             <dd>
@@ -156,7 +153,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
             <dt>Written by</dt>
             <dd>
               {writers.length ? (
-                <select name="writer" aria-label="Who writes it" value={writer} onChange={(e) => setForm({ writer: e.target.value })}>
+                <select name="writer" aria-label="Code author" value={writer} onChange={(e) => setForm({ writer: e.target.value })}>
                   {writers.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
@@ -170,12 +167,11 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
           </dl>
           {errLine}
           <div className="rtf-foot">
-            <small>The code runs on {data.machine || "this machine"}, while agentbook runs there.</small>
             <button className="btn btn--line" type="button" onClick={cancel}>
               Cancel
             </button>
             <button className="btn btn--dark" type="submit" disabled={!writers.length || busy}>
-              Ask {agentName(writer || writers[0]?.id) || "it"} to write it
+              Ask {writer ? agentName(writer) : "an agent"}
             </button>
           </div>
         </form>
@@ -271,7 +267,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
     <section className="rtf">
       <form className="rtf-form" onSubmit={submit}>
         <div className="rtf-top">
-          <h2>{editing ? "Change it" : "New routine"}</h2>
+          <h2>{editing ? "Edit flow" : "New flow"}</h2>
         </div>
         {kinds}
         <input className="rtf-name" name="name" value={f.name} placeholder="Name it: Morning digest" maxLength={80} autoComplete="off" required aria-label="Name" autoFocus={!editing} onChange={(e) => setForm({ name: e.target.value })} />
@@ -324,7 +320,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
             Cancel
           </button>
           <button className="btn btn--dark" type="submit" disabled={busy}>
-            {editing ? "Save" : "Make routine"}
+            {editing ? "Save" : "Create flow"}
           </button>
         </div>
       </form>

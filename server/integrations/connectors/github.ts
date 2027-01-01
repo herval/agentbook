@@ -28,13 +28,14 @@ export const scopes = (list: string[]): string[] =>
 const where = (c: ConnectorConf) => (c.teams || []).map((s) => (s.includes("/") ? `repo:${s}` : `org:${s}`)).join(" ");
 
 const ISSUE = "number title url state stateReason updatedAt repository { nameWithOwner } assignees(first: 20) { nodes { login } }";
-const PULL = "number title url state merged updatedAt repository { nameWithOwner } reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }";
+const PULL = "number title url state merged updatedAt headRefOid repository { nameWithOwner } reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }";
 const NODE = `__typename ... on Issue { id ${ISSUE} } ... on PullRequest { id ${PULL} }`;
 // The same, with a PR's changed files: for a watcher that filters on them.
 const NODE_FILES = `__typename ... on Issue { id ${ISSUE} } ... on PullRequest { id ${PULL} files(first: 100) { nodes { path } } }`;
 
 // An issue or a pull request as GitHub's GraphQL API says it (NODE).
 interface GhNode {
+  headRefOid?: string;
   __typename?: string;
   id: string;
   number: number;
@@ -105,6 +106,7 @@ function itemOf(n: GhNode, me: string | null, review = true): SourceItem {
     state: open ? (pr && review ? "Waiting for your review" : "Open") : pr ? (n.merged ? "Merged" : "Closed") : n.stateReason === "NOT_PLANNED" ? "Closed as not planned" : "Closed",
     state_type: open ? (pr ? "review" : "unstarted") : done ? "completed" : "canceled",
     state_id: pr ? "pull" : "issue",
+    ...(pr && n.headRefOid ? { head: n.headRefOid } : {}),
     team: repo,
     updated: n.updatedAt || null,
     mine: pr ? (n.reviewRequests?.nodes || []).some((r) => r.requestedReviewer && (r.requestedReviewer.__typename !== "User" || r.requestedReviewer.login === me)) : (n.assignees?.nodes || []).some((a) => a.login === me),

@@ -25,6 +25,7 @@ import { AccountTables } from "../server/storage/accounts.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { createRelay } from "../server/relay.ts";
 import { detailFor, postForOthers, viewFor } from "../server/policy.ts";
+import { openFlowRuns } from "../server/flow-runs.ts";
 import { checkCommand } from "../plugin/shared/protocol.ts";
 import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
@@ -94,6 +95,21 @@ const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CA
   check(!leaks(JSON.stringify(view), "-").length && view.sessions.length === 1 && view.agents[0].link.state === "failed" && view.agents[0].owner === "oscar", "a machine's view as others see it: only what's listed, not its folders, drivers, questions, starts, routines or why its agents are offline");
   const stranger = viewFor(sent, false, "oscar", "mallory");
   check(!stranger.sessions.length && !stranger.agents.length, "and someone on none of it sees nothing, what was public neither");
+  const runAt = new Date().toISOString();
+  const flowRuns = openFlowRuns({
+    machines: [],
+    sessions: [
+      { id: "mine", mine: true, started: runAt, pipeline: { run: "mine-1", name: "Local", status: "running" } },
+      { id: "shared", mine: false, pipeline: { name: "Shared", status: "waiting" } },
+      { id: "someone-else", mine: false, effective: "working", routine_in: { id: "own" } },
+      { id: "revoked", mine: true, effective: "needs", launch: "x", routine: { id: "SECRETX-routine" } },
+    ] as never,
+    routines: [{ id: "own", kind: "code", running: true, name: "Count" }],
+  }, [
+    { id: "own-1", routine: "own", at: runAt, pending: true },
+    { id: "SECRETX-run", routine: "SECRETX-routine", at: runAt, pending: true },
+  ] as never, () => { throw Error("Read another owner's run"); }, () => { throw Error("Read another owner's history"); });
+  check(flowRuns.map((r) => r.id).sort().join() === "mine-1,own-1", "the sidebar keeps the owner's live runs without looking up shared approvals or other people's scripts");
   const paged: Json = { seq: 1, agents: [{ id: "claude" }], sessions: [{ ...post, page: "pg-open" }, { ...post, id: "p3", page: "SECRETX-page" }], pages: [{ id: "pg-open", title: "Open", contributors: [{ user: "alice" }], widgets: [] }, { id: "SECRETX-page", title: "SECRETX-title", contributors: [], widgets: [] }] };
   const onPages = viewFor(paged, false, "oscar", "alice", () => true);
   check(onPages.sessions[0].page === "pg-open" && onPages.sessions[1].page === null && !leaks(JSON.stringify(onPages), "-").length, "a thread says which page it was started from to others only when they may see that page");
@@ -490,9 +506,10 @@ try {
   // `dismissed`, what was taken off Needs you, `ui`, which code the page should be running, for
   // his bell; `machines_gone`, his own machines logged out; `prefs`, his settings; `online`, which of his contacts are;
   // `presets`, his composer's; `invited`, whom he invited, and `asked`, who waits for something of his.)
-  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running", "machines_gone", "prefs", "online", "presets", "invited", "asked"].includes(k));
+  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "flow_runs", "preview", "ws_running", "machines_gone", "prefs", "online", "presets", "invited", "asked"].includes(k));
   check(Object.keys(bobState.prefs).sort().join() === "agent_thread_titles,auto_archive,invisible,private_terminals,theme" && bobState.prefs.theme === "cutout", "only bob's active settings reach his page");
   check(JSON.stringify(bobState.online) === '["alice"]' && JSON.stringify((await stateOf(oscar.get)).online) === "[]", `and he sees that alice, his contact, is online, not that oscar is; nor does oscar see anyone (${JSON.stringify(bobState.online)})`);
+  check(Array.isArray(bobState.flow_runs) && bobState.flow_runs.length === 0, `shared threads add no runs to Bob’s Flows sidebar (${JSON.stringify(bobState.flow_runs)})`);
   check(!extra.length && bobState.questions.every((q) => q.post === "b1"), `and the page's state has nothing else: no drivers, no home folder, no questions but his own${extra.length ? ` (has ${extra.join(", ")})` : ""}`);
   // Whom someone invited, and what waits for them, is theirs to see alone.
   await join("nina");

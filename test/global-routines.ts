@@ -378,7 +378,7 @@ try {
   st = await stateOf(owner.get);
   check(d.status === 200 && d.archived?.by?.user === "oscar" && d.next === null && !(await owner.get("/api/pages/" + made.id + "/routines")).routines.some((x) => x.id === deploy) && !(await claude.get("/routines")).routines.some((x) => x.id === deploy) && st.routines.find((x) => x.id === deploy)?.archived, "its owner removes one: it's archived, out of the lists but kept, with no next run");
   r = await owner.post(`/api/routines/${deploy}/run`);
-  check(r.status === 409 && /archived\. Restore it first/.test(r.error), "an archived one doesn't run");
+  check(r.status === 409 && /archived\. Restore the flow first/.test(r.error), "an archived one doesn't run");
   const runsBefore = d.runs.length;
   r = await owner.post(`/api/routines/${deploy}/restore`);
   d = await owner.get(`/api/routines/${deploy}`);
@@ -419,6 +419,65 @@ try {
   const theirs = r.id;
   r = await claude.post("/routines", { routine: theirs, remove: true });
   check(r.status === 404 && (await owner.get(`/api/routines/${theirs}`)).status === 200, "nor another agent's, which it doesn't see");
+
+  const draft = { name: "Confirm the total", start: "first", steps: [
+    { id: "first", name: "Count", harness: "code", script: { code: "export default async function () {return {summary:'Counted',output:1}}", reach: { commands: [], tools: [] } }, to: [{ stage: "review" }] },
+    { id: "review", name: "Confirm", harness: "approval", approval: true, prompt: "Publish?", to: [{ stage: "finish" }] },
+    { id: "finish", name: "Finish", harness: "code", script: { code: "export default async ctx => ({summary: String(ctx.input)})", reach: { commands: [], tools: [] } }, to: [{ stage: "end" }] },
+  ] };
+  const tryFlow = await claude.post("/flows", { draft, test: true });
+  check(tryFlow.valid && !tryFlow.saved && !(await claude.get("/flows")).flows?.some((f) => f.name === draft.name), "ab_flow_write validates without executing a draft or saving a version" + (tryFlow.error || ""));
+  const proposed = await claude.post("/flows", { draft });
+  const flow = proposed.flow;
+  const address = `/api/routines/${flow}`;
+  const read = () => claude.get(`/flows?flow=rt:${flow}`);
+  const firstDraft = await read();
+  check(proposed.waiting === 1 && proposed.live === 0 && firstDraft.draft?.steps[1].approval && firstDraft.runs.length === 0, "a new graph proposal waits for owner approval with every step intact" + (proposed.error || ""));
+  check((await agent("box-2").get(`/flows?flow=${flow}`)).status === 404 && (await agent("box-2").post("/flows", { flow, draft, base: firstDraft.base })).status === 404, "another agent cannot inspect or change the proposal");
+  check((await claude.post("/routines", { routine: flow, code: "export default function (){}" })).status === 409, "a partial edit cannot replace a graph");
+  r = await owner.post(address + "/ok", { v: 1, use: true });
+  check(r.live_v === 1 && (await read()).base?.generation === 1, "approval validates the proposed version on the target and activates once" + (r.error || ""));
+  const active = await read();
+  const edit = { flow, base: active.base, draft: { ...draft, steps: [{ ...draft.steps[0], script: { ...draft.steps[0].script, reach: { tools: [], commands: ["git"] } } }, ...draft.steps.slice(1)] } };
+  check((await claude.post("/flows", { ...edit, base: firstDraft.base })).status === 409, "a stale base cannot overwrite an owner decision");
+  const wider = await claude.post("/flows", edit);
+  const waiting = await read();
+  const { change } = await owner.get(address);
+  check(change?.access?.length === 1 && change.access[0].id === "first" && change.access[0].commands.join() === "git" &&
+    change.added.join() === "git", "the proposal names the step and the new command above approval");
+  check(wider.waiting === 2 && wider.live === 1 && waiting.base?.generation === 1 && !waiting.draft?.steps[0].script.reach.commands.length && waiting.proposed?.steps[0].script.reach.commands[0] === "git", "proposed wider grants stay separate from the running version" + (wider.error || ""));
+  await owner.post(address + "/ok", { v: 2, use: false });
+  check((await read()).base?.live === 1 && (await owner.post(address + "/ok", { v: 2, use: true })).status === 409, "rejection leaves v1 active and cannot be replayed");
+  const bypass = { ...draft, steps: [{ ...draft.steps[0], to: [{ stage: "finish" }] }, draft.steps[2]] };
+  const removed = await claude.post("/flows", { flow, base: (await read()).base, draft: bypass });
+  const warning = (await owner.get(address)).change?.access;
+  check(removed.waiting === 3 && warning?.some((x) => x.name === "Confirm" && x.changes.includes("Approval removed")),
+    "removing a human decision shows the name of the missing approval above the buttons");
+  await owner.post(address + "/ok", { v: 3, use: false });
+  await owner.post(address + "/run");
+  const result = await until(async () => (await owner.get(address)).runs?.[0]?.post);
+  const session = result && await until(async () => (await owner.get("/api/sessions/" + result)).pipeline?.status === "waiting");
+  check(session, "a Code-only chain reaches approval without sharing the home folder or starting an agent");
+
+  const machine = (await owner.get("/api/pipelines?flows")).machines[0].machine;
+  const nudge = { flows: true, target: machine, name: "Nudge", schedule: "1h", kind: "agent", prompt: "Review the log.", thread: "sess-b" };
+  const continued = await owner.post("/api/flow-review", nudge);
+  check(continued.status === 200 && /codex/i.test(continued.thread?.agent) && !!continued.thread?.title && !!continued.thread?.access &&
+    !JSON.stringify(continued.access).includes("claude"), "a continuing schedule names the thread, actual agent and access" + (continued.error || ""));
+
+  // No workspace, no previous grant: declining the only version leaves nothing authorized.
+  const declined = await claude.post("/flows", { draft: { ...edit.draft, name: "Count again" } });
+  const declinedPath = "/api/routines/" + declined.flow;
+  check((await owner.post(declinedPath + "/ok", { v: 1, use: false })).status === 200, "decline the only proposed version");
+  const rejected = await owner.get(declinedPath);
+  const reapply = { flows: true, name: "Count again", schedule: "manual",
+    base: { v: rejected.code_v, live: rejected.live_v, generation: rejected.generation || 0, revision: rejected.revision },
+    flow: { machine, workspace: "", draft: edit.draft } };
+  const preview = await owner.post("/api/flow-review?id=" + declined.flow, reapply);
+  check(preview.status === 200 && preview.access?.[0]?.commands?.includes("git") &&
+    !(await owner.get(declinedPath)).live_v, "a declined command is new access, even on a plain machine" + (preview.error || ""));
+  const accepted = await owner.post(declinedPath, reapply);
+  check(accepted.live_v === 2 && !accepted.last && !accepted.next, "applying a workspace-free graph issues a fresh accepted version without a start" + (accepted.error || ""));
 
   // One deleted before removing archived (an old log's routine.remove) comes back archived on the next start,
   // rebuilt from the log with its versions, runs and memo.

@@ -197,6 +197,8 @@ try {
     "notes/suggest": (x) => [{ note: x.doc, find: "hay", replace: "mine" }],
     "notes/comment": (x) => [{ note: x.doc, text: "mine" }, { page: x.page, text: "mine" }, { page: x.dash, text: "mine" }],
     "routines/read": (x) => [{ page: x.page }, { page: x.page, routine: x.routine }, { page: "", routine: x.routine }, {}],
+    "flows/read": (x) => [{ page: x.page }, { page: x.page, routine: x.routine }, { routine: x.routine }, {}],
+    "flows/write": (x) => [{ write: { flow: x.routine, base: {}, draft: { name: "Mine" } } }],
     "routines/write": (x) => [
       { page: x.page, write: { name: "Mine", code: "export default () => ({})", keeps: ["n"], schedule: "1h" } },
       { page: "", write: { routine: x.routine, name: "Mine" } },

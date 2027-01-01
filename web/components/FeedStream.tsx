@@ -33,6 +33,8 @@ import { WbGroupBy, Workbench } from "../views/feed/Workbench.tsx";
 import { TheirRowLine } from "./people/TheirCard.tsx";
 import { TaskRowLine } from "./post/TaskFeedCard.tsx";
 import { PostRowLine } from "./post/FeedPostCard.tsx";
+import { CodeResultCard } from "./ThreadCard.tsx";
+import type { FlowCard } from "../../plugin/shared/api.ts";
 
 // The feed, compact: one row each, in one card, in the server's sorted order (q/feed: 100 at a time when compact,
 // more as it scrolls). What a thread needs from you is in a box under its row.
@@ -45,6 +47,7 @@ function compactRows(F: FeedList | null): ReactNode[] {
       if (k.startsWith("their:")) return { key: k, el: <TheirRowLine card={rec as TheirCard} /> };
       if (k.startsWith("task:")) return { key: k, el: <TaskRowLine task={rec as TaskRow} /> };
       if (k.startsWith("fpost:")) return { key: k, el: <PostRowLine fpost={rec as FPostRow} /> };
+      if (k.startsWith("result:")) return { key: k, el: <CodeResultCard row={rec as FlowCard} compact /> };
       return { key: k, el: <CompactThread thread={rec as Thread} /> };
     });
   // Each in a box of its own (Keyed), as the stylesheet rules a line between them.

@@ -25,6 +25,8 @@ import { accounts, commit, log, relay, stampWith, state, storage } from "./state
 let own: () => { id: string | null; name: string | null } = () => ({ id: null, name: null });
 export const sayOwnMachine = (f: typeof own) => void (own = f);
 export const ownMachine = (): string | null => own().id;
+export let flowsBlocked: () => string | null = () => null;
+export const sayFlowsBlocked = (f: typeof flowsBlocked) => void (flowsBlocked = f);
 
 // The machines that are hubs, as this page's own machine keeps the list you signed (server/api/mesh.ts, sayHubs);
 // null with none signed yet, when your machines share as they did before there were hubs.
@@ -208,7 +210,8 @@ export function stamp<T extends Op>(op: T): T {
 // Whether a routine fires on this page: one page only, or it would fire once on each hub that keeps it. An app's rows are
 // kept on one page the same way (server/api/app-data.ts). The page of the machine it belongs to; for a machine with no
 // page, the page it was made on (where that machine's agents ask). One whose machine this page doesn't know of any more (removed from your account) doesn't fire anywhere.
-export function firesHere(r: { machine?: string | null; home?: string | null }): boolean {
+export function firesHere(r: { machine?: string | null; home?: string | null; generation?: number; flow_home?: string | null }): boolean {
+  if (r.generation && (r.flow_home || r.machine)) return (r.flow_home || r.machine) === own().id;
   // With no list signed, records stay where they are, so each fires where it is, as before there were hubs.
   if (!hubs()) return true;
   const self = own().id;
@@ -217,6 +220,15 @@ export function firesHere(r: { machine?: string | null; home?: string | null }):
   const row = storage.use(PeerTables).byMachine(m);
   if (!row) return false;
   return !row.site && (r.home ?? self) === self;
+}
+
+// A linked page keeps only the most recent runs in record sync. Ask the page
+// with the clock for more. null means the source is no longer linked.
+export function historyOn(r: Parameters<typeof firesHere>[0]): string | null | undefined {
+  if (firesHere(r)) return undefined;
+  if (r.generation && r.flow_home) return machineName(r.flow_home);
+  const peer = r.machine && storage.use(PeerTables).byMachine(r.machine);
+  return peer?.site ? peer.name : peer ? machineName(r.home) : null;
 }
 
 stampWith(stamp as <T>(op: T) => T);

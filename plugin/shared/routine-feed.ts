@@ -74,19 +74,30 @@ export const startedWith = (l: Launch | null | undefined, text: string | null | 
 // Whether the routine a thread is a run of posts to the feed; null for a thread that's no run, or whose routine is gone.
 // `routines`: agentbook's.
 type Has = { agents: Record<string, Pick<Agent, "feed_off">> };
-export function runsPost(s: Session | null | undefined, { agents }: Has, routines: State["routines"]): boolean | null {
+// The reducer omits the default. Code opts in, prompts opt out. The original
+// kind keeps its default when another step is added.
+export const routinePosts = (r?: Pick<Routine, "kind" | "feed"> | null): boolean | null =>
+  r ? r.feed ?? r.kind === "agent" : null;
+export function runsPost(s: Session | null | undefined, { agents }: Has, routines: State["routines"], pipelines?: State["pipelines"]): boolean | null {
   if (!s) return null;
-  if (s.run) return routines[s.run.id] ? routines[s.run.id].feed !== false : null;
+  const graph = s.pipeline?.pipeline;
+  if (graph?.startsWith("routine:")) {
+    const r = routines[graph.slice(8)];
+    return routinePosts(r);
+  }
+  if (graph && pipelines?.[graph]) return pipelines[graph].feed !== false;
+  if (s.run) return routinePosts(routines[s.run.id]);
   return s.cron ? !agents[s.agent]?.feed_off?.includes(s.cron.id) : null;
 }
 // Whether a thread is a run its person keeps off their feed and hasn't written in.
-export const quietRun = (s: Session | null | undefined, has: Has, routines: State["routines"]): boolean => !!s && !s.wrote && runsPost(s, has, routines) === false;
+export const quietRun = (s: Session | null | undefined, has: Has, routines: State["routines"], pipelines?: State["pipelines"]): boolean => !!s && !s.wrote && runsPost(s, has, routines, pipelines) === false;
 
 // When a routine that goes on in a thread last wrote there (by `before`): its last run that got to that thread (one that
 // was skipped, or couldn't reach it, didn't).
 export function wroteIn(r: Routine, runs: State["routine_runs"], before?: Iso): Iso | null {
   const there = (x: { at: Iso; ok: boolean; skipped?: string | null; post?: string | null } | null | undefined) => !!x?.ok && !x.skipped && x.post === r.thread && !(before && x.at > before);
-  return (there(r.last) ? r.last!.at : runs.findLast((x) => x.routine === r.id && there(x))?.at) || null;
+  const last = r.last_delivery;
+  return (there(r.last) ? r.last!.at : last && last.post === r.thread && (!before || last.at <= before) ? last.at : runs.findLast((x) => x.routine === r.id && there(x))?.at) || null;
 }
 // The threads routines go on in, by the page's ids, each with the routine that wrote there last (`at`: when).
 export function goingOn({ routines, routine_runs: runs }: Pick<State, "routines" | "routine_runs">): Map<string, { r: Routine; at: Iso }> {

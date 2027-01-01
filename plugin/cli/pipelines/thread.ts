@@ -27,7 +27,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
   function open(r: Run) {
     const lid = `${r.id}-run`;
     commit({ t: "launch.add", lid, agent: PIPELINE_AGENT, root: r.root, prompt: r.input || r.name, visibility: "private" });
-    const { repo, branch } = where(r.root);
+    const { repo, branch } = r.root ? where(r.root) : {};
     commit({
       t: "session.hello", proc: `${RUNTIMES.pipeline.procs[0]}:${r.id}`, session_id: r.thread, launch: lid, channel: true,
       agent: PIPELINE_AGENT, agent_name: RUNTIMES.pipeline.name, kind: RUNTIMES.pipeline.id, label: label(r.thread),
@@ -48,7 +48,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     else if (!state.sessions[post].title) commit({ t: "session.post", post, title: r.automation ? title(r.automation) : r.name });
     r.visits.forEach((v, i) => {
       if (v.said) say("human", v.said, runMessage(r.id, "again", i));
-      if (v.result) say("agent", v.result, runMessage(r.id, "step", i), v.files);
+      if (v.result && !runStage(r, v.stage).approval) say("agent", v.result, runMessage(r.id, "step", i), v.files);
       v.decisions.forEach((d, n) => say("human", d.answer, runMessage(r.id, "answer", i, n)));
       // Whoever sees the thread reads this. Why this machine ended a step goes with the run instead (courseOf), to its owner.
       if (v.error) say("agent", v.told ? v.error : NO_RESULT, runMessage(r.id, "failed", i), v.result ? undefined : v.files);
@@ -68,7 +68,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     const key = r.status === "waiting" ? runAsks(r) : "";
     const open = state.questions.filter((q) => q.post === r.thread && !q.answered && String(q.key).startsWith(RUN_ASKS));
     for (const q of open) if (q.key !== key) {
-      const value = decided(r, q.asked);
+      const value = r.replacedBy ? null : decided(r, q.asked);
       commit({ t: "question.answer", qid: q.id, value, by: value ? "human" : "gone" });
     }
     if (!key || open.some((q) => q.key === key)) return;
@@ -95,7 +95,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
       if (r.status === "running") be({ state: "working", turn: "start", text: stepName(r) });
       else if (r.status === "waiting") be({ state: "waiting", turn: "end" });
       else if (r.status === "failed") be({ state: "idle", turn: "end", failed: "pipeline", text: cut(`${stepName(r)}: ${r.error}`, 400) });
-      else be({ state: "idle", turn: "end", failed: null, text: r.status === "succeeded" ? "Completed" : r.status === "rejected" ? "Rejected" : "Stopped" });
+      else be({ state: "idle", turn: "end", failed: null, text: r.replacedBy ? "Replaced" : r.status === "succeeded" ? "Completed" : r.status === "rejected" ? "Rejected" : "Stopped" });
     } else if (r.status === "running" && state.sessions[post].doing !== stepName(r)) be({ text: stepName(r) });
   }
 

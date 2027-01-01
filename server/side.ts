@@ -57,6 +57,7 @@ export interface SideView extends FeedView {
   groups?: GroupRow[];
   tasks?: TaskRow[];
   routines?: (RoutineRow & { post?: string | null })[];
+  flow_runs?: PageData["flow_runs"];
   connectors?: ConnectorRow[];
   questions?: Question[];
   launches?: LaunchRow[];
@@ -468,6 +469,7 @@ function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; re
   // took off Needs you. `shared` and `mesh_trouble`: only for the page's own person (people-spaces.ts, views.ts), and
   // `mesh_trouble` is null rather than left out once it clears, since the page merges `data` into what it had.
   const side: Side = { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], online: v.online || [], ...(v.shared ? { shared: v.shared } : {}), ...(v.asked ? { asked: v.asked } : {}), ...(v.invited ? { invited: v.invited } : {}), ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
+  side.data.flow_runs = v.flow_runs || [];
   const awayRow = (id: string) => {
     const s = [...v.sessions, ...(v.talks || [])].find((x) => x.id === id);
     return s?.archived ? rowOf(s, ws) : null;

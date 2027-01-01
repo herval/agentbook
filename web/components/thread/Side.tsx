@@ -580,7 +580,7 @@ function ThreadRoutinesCard({ s, brief = false }: { s: Thread; brief?: boolean }
   return (
     <section className="card rail-card">
       <h3 className="rail-h">
-        Routines{list.length > 0 && <span className="n">{list.length}</span>}
+        Flows{list.length > 0 && <span className="n">{list.length}</span>}
       </h3>
       {list.length ? (
         <ul className="rt-mini">
@@ -597,11 +597,11 @@ function ThreadRoutinesCard({ s, brief = false }: { s: Thread; brief?: boolean }
           ))}
         </ul>
       ) : (
-        <p className="muted">No routines yet.</p>
+        <p className="muted">No flows yet.</p>
       )}
       {!brief && (
         <div className="side-acts">
-          <a className="btn btn--line" href={`#/routines/new?thread=${encodeURIComponent(s.id)}`}>
+          <a className="btn btn--line" href={`#/flows/new?thread=${encodeURIComponent(s.id)}`}>
             <Icon name="repeat" />
             Repeat…
           </a>

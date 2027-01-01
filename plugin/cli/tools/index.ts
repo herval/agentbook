@@ -46,6 +46,8 @@ import noteSuggest from "./note-suggest.ts";
 import noteComment from "./note-comment.ts";
 import routineWrite from "./routine-write.ts";
 import routineRead from "./routine-read.ts";
+import flowRead from "./flow-read.ts";
+import flowWrite from "./flow-write.ts";
 import groupRead from "./group-read.ts";
 import threadRead from "./thread-read.ts";
 import ping from "./ping.ts";
@@ -116,6 +118,8 @@ export const TOOLS: Tool[] = [
   noteComment,
   routineWrite,
   routineRead,
+  flowRead,
+  flowWrite,
   groupRead,
   threadRead,
   ping,

@@ -3,10 +3,24 @@
 import { nextUtc } from "./cron.ts";
 import { RUNTIMES, capsOf, isRuntimeId } from "./runtimes.ts";
 import type { Mode } from "./runtimes.ts";
+import type { RoutineReach } from "./types.ts";
 
 export type PipelineEdge = { stage: string; when?: string };
 export type PipelineGate = { name: string; prompt: string; outputs: string; when?: string };
-export type PipelineStage = {
+export type FlowFields = {
+  worktree?: true;
+  script?: { code: string; reach: RoutineReach; timeout?: number; dashboard?: { page: string; keeps: string[] } };
+  approval?: true;
+  decide?: { connector: string };
+  outputType?: "json" | "boolean" | "number";
+  inputKey?: string;
+  inputFrom?: string;
+};
+export const localStep = (s: FlowFields) => !!(s?.script || s?.approval || s?.decide);
+export const writesFolder = (s: FlowFields, mode?: string) =>
+  !s.approval && !s.decide && (s.script ? !!(s.script.reach.commands.length || s.script.reach.tools.length) : mode !== "plan");
+export const needsFlows = (p?: Pipeline) => !!p?.graph.stages.some((s) => s.worktree || localStep(s) || s.outputType || s.inputKey || s.inputFrom);
+export type PipelineStage = FlowFields & {
   id: string;
   name: string;
   worker: string;
@@ -93,13 +107,17 @@ export type FoundPipeline = {
 export type PipelineCatalog = { revision: string; branch?: string; pipelines: FoundPipeline[]; more?: boolean };
 // One a workspace's checkouts have, from the one with the newest: where that is, the pipeline it was imported as, if it
 // was, and whether it's newer than what was imported. Without `at` where no checkout's Git can say.
-export type PipelineToImport = Omit<FoundPipeline, "about"> & { machine: string; folder: string; branch?: string; id?: string; newer?: true };
+export type PipelineToImport = Omit<FoundPipeline, "about"> & { machine: string; folder: string; branch?: string; id?: string; newer?: true; generation?: number };
 // One that's kept, as the list draws it: the version in use, by its number and its id, its first step and all of them, each
 // with the kind of agent it needs, and what the first asks for. `picks`: which agent has a step, by the machine's name and
 // the step's id. `on`: its schedules that are on, wherever.
 export type RowStep = CourseStep & { harness: string };
 export type PipelineRow = {
   id: string;
+  generation?: number;
+  archived?: boolean;
+  away?: boolean;
+  feed?: boolean;
   workspace: string;
   name: string;
   v: number;
@@ -115,7 +133,7 @@ export type PipelineRow = {
 };
 export type PipelineOn = Omit<PipelineSchedule, "pipeline" | "root"> & { machine: string; folder: string };
 export type PipelineLast = { id: string; thread: string; status: PipelineStatus; updated: string; machine: string; folder?: string };
-export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rejected" | "succeeded";
+export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rejected" | "succeeded" | "replaced" | "skipped";
 // A file a step hands over with its result, on its thread too: a picture to approve, a video. `path`: where the step has
 // it on its machine, which only that machine is told.
 export type PipelineFile = { id: string; name: string; path?: string };
@@ -123,6 +141,14 @@ export type PipelineFile = { id: string; name: string; path?: string };
 export type PipelineDecision = { gate: string; to?: string; rejected?: boolean; answer: string; by: string; at: string };
 export type PipelineVisit = {
   stage: string;
+  // Private checked value. Only the summary is projected onto a shared thread.
+  output?: unknown;
+  decision?: import("./flow-steps.ts").Choice;
+  // Only this flag is published. The candidate changes stay on the machine.
+  saved?: true;
+  // Home state the owner reviewed before resending a conflicted visit.
+  deliveryBase?: string;
+  log?: string;
   // What its person wrote as they had it tried again.
   said?: string;
   // Who had the step, and the thread: none before a thread registers, nor on a run from before each step had an agent.
@@ -134,6 +160,7 @@ export type PipelineVisit = {
   reported?: string;
   finished?: string;
   result?: string;
+  widgetVersion?: number;
   files?: PipelineFile[];
   // Why it failed, and whether its agent said so itself, rather than this machine.
   error?: string;
@@ -144,6 +171,10 @@ export type PipelineVisit = {
 };
 export type PipelineSummary = {
   id: string;
+  // An occurrence that started no steps has no thread or retry action.
+  noStart?: string;
+  replaces?: string;
+  replacedBy?: string;
   name: string;
   // Which pipeline's it is, and which version of that. One from before agentbook kept pipelines has its file, and the
   // commit that was read from.
@@ -180,21 +211,30 @@ export type PipelineRun = PipelineSummary & {
 };
 // `message`: the one that gave the step to a thread that was there already. `released`: when that thread took it, which
 // the outbox forgets after an hour and a step can outlast.
-export type PipelineRecord = PipelineRun & { root: string; workspace: string; lid: string; turnRequested: string; message?: string; released?: string };
+export type FlowTree = { cwd: string; git: string; branch: string; commit: string; key: string };
+export type KeptTree = { id: string; branch: string; thread?: string; at: string; files?: number; commits?: number; snapshot?: string; reason?: string };
+export type DiscardTree = Pick<KeptTree, "id" | "branch" | "snapshot">;
+export type KeptTrees = { targets: { machine: string; folder: string; trees: KeptTree[]; error?: string }[] };
+export type PipelineRecord = PipelineRun & {
+  root: string; workspace: string; lid: string; turnRequested: string; message?: string; released?: string;
+  baseCommit?: string; tree?: FlowTree; waitingFor?: string; treeFrom?: number;
+};
 // A schedule as its machine keeps it: who turned it on, in which workspace, and what it starts, which is exactly what they
 // signed, with the agent of each step, by the step's id (`agent` has the first). One from before agentbook kept pipelines
 // has no `definition`, and its file's path as `pipeline`: it starts nothing.
 export type PipelineScheduleRecord = PipelineSchedule & {
+  // A local permission prompt can outlive a tick. A crash consumes the claim once.
+  claim?: string;
   id: string; workspace: string; name: string; input: string; definition?: Pipeline; agent: string; agents: Record<string, string>; by: string; since: string;
 };
-export function summary({ definition, agents, changed, visits, lid, root, workspace, turnRequested, message, released, error, ...s }: PipelineRecord): PipelineSummary {
+export function summary({ definition, agents, changed, visits, lid, root, workspace, turnRequested, message, released, error, tree, baseCommit, waitingFor, treeFrom, ...s }: PipelineRecord): PipelineSummary {
   return { ...s, step: stageTitle(definition.graph, s.stage), input: s.input.slice(0, 220) };
 }
 // "back": to a step that ran before, from an approval. "change": what a step runs on, for this run.
 export type PipelineAction = "approve" | "reject" | "back" | "retry" | "stop" | "change";
 // What the page reads of them. `same`: the workspace that stands for those that are the same one, which a pipeline's row
 // names. `versions`: how many are kept. `unread`: the checkouts that couldn't be read, and why.
-export type PipelineList = { workspaces: { id: string; name: string; same: string; checkouts: PipelineCheckout[] }[]; pipelines: PipelineRow[] };
+export type PipelineList = { blocked?: string; workspaces: { id: string; name: string; same: string; checkouts: PipelineCheckout[] }[]; pipelines: PipelineRow[]; machines?: PipelineCheckout[] };
 export type PipelineWhole = { pipeline: PipelineRow & { definition: Pipeline; versions: number }; workspace: { id: string; name: string }; checkouts: PipelineCheckout[] };
 export type PipelinesFound = { found: PipelineToImport[]; unread: { machine: string; root: string; error: string }[] };
 // Runs, newest first, a page at a time. `next`: where the one after it begins.
@@ -212,6 +252,7 @@ export function mergeRuns<R extends PipelineSummary>(pages: PipelineRunsPage<R>[
   return next ? { runs: runs.filter((r) => at(r) >= next), next } : { runs };
 }
 export type PipelineCheckout = {
+  deciders?: { id: string; name: string }[];
   machine: string;
   folder: string;
   root: string;
@@ -221,15 +262,18 @@ export type PipelineCheckout = {
   agents: { id: string; name: string; harness: string; page: string }[];
   // Its agentbook-cli is from before agentbook kept pipelines, and runs none of these.
   older?: true;
+  flows?: boolean;
+  git?: boolean;
 };
 
 // agentbook's own agent on a machine: the runs' threads are its (RUNTIMES.pipeline).
 export const PIPELINE_AGENT = "pipeline";
 // A run as its thread carries it, so the thread shows it wherever it does, with its machine off too. Whoever sees the
 // thread sees this, so it doesn't have what the steps are told, nor where they work.
-export type CourseStep = { stage: string; name: string; agent: string | null; model?: string; effort?: string; mode?: Mode; gates: string[]; to: PipelineEdge[] };
+export type CourseStep = { stage: string; name: string; agent: string | null; model?: string; effort?: string; mode?: Mode; gates: string[]; to: PipelineEdge[]; worktree?: true; kind?: "code" | "approval" | "decide" };
 export type CourseVisit = {
   stage: string;
+  saved?: true;
   agent?: string | null;
   post?: string;
   started: string;
@@ -242,6 +286,10 @@ export type CourseVisit = {
   decisions: { gate: string; by: string; at: string; to?: string; rejected?: true }[];
 };
 export type PipelineCourse = {
+  waitingFor?: string;
+  worktree?: string;
+  replaces?: string;
+  replacedBy?: string;
   // The run, and what it's one of, as its machine and its workspace know them: only its owner's page has these.
   run?: string;
   workspace?: string;
@@ -265,6 +313,7 @@ const courseStep = (graph: PipelineScope, s: PipelineStage, agent: string | unde
   const { model, effort, mode } = howOf(w);
   return {
     stage: s.id, name: stageTitle(graph, s.id).slice(0, 80), agent: agent || null, ...(model ? { model } : {}), ...(effort ? { effort } : {}), mode,
+    ...(s.worktree ? { worktree: true } : {}), ...(s.script ? { kind: "code" } : s.approval ? { kind: "approval" } : s.decide ? { kind: "decide" } : {}),
     gates: s.gates.map((g) => title(g.name).slice(0, 80)),
     to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: cut(e.when.trim(), 160) } : {}) })),
   };
@@ -286,14 +335,17 @@ export function rowOf(p: Pipeline): Pick<PipelineRow, "start" | "steps" | "asks"
 export const COURSE_BYTES = 64 * 1024;
 // A text's start, where there's no room for the rest.
 export const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-export function courseOf(r: PipelineRun & { workspace: string }, folder?: string): PipelineCourse {
+export function courseOf(r: PipelineRun & { workspace: string; waitingFor?: string; tree?: FlowTree }, folder?: string): PipelineCourse {
   const c: PipelineCourse = {
     run: r.id, workspace: r.workspace, ...(folder ? { folder } : {}),
+    ...(r.replaces ? { replaces: r.replaces } : {}), ...(r.replacedBy ? { replacedBy: r.replacedBy } : {}),
+    ...(r.waitingFor ? { waitingFor: r.waitingFor } : {}), ...(r.tree ? { worktree: r.tree.branch } : {}),
     ...(r.pipeline ? { pipeline: r.pipeline, v: r.v } : { path: r.path, revision: r.revision }),
     name: r.name, ...(r.automation ? { automation: r.automation } : {}), status: r.status, version: r.version,
     stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: cut(r.error, 400) } : {}),
     stages: r.definition.graph.stages.map((s) => courseStep(r.definition.graph, s, stepAgent(r, s.id), workerOf(r, s.id))),
-    visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, told, decisions }) => ({
+    visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, told, decisions, saved }) => ({
+      ...(saved ? { saved } : {}),
       stage, ...(agent ? { agent } : {}), ...(post ? { post } : {}), started, ...(reported ? { reported } : {}), ...(finished ? { finished } : {}),
       ...(edge != null ? { edge } : {}), ...(error ? { error: cut(error, 400) } : {}), ...(told ? { told } : {}),
       decisions: decisions.map(({ gate, by, at, to, rejected }) => ({ gate: title(gate).slice(0, 80), by, at, ...(to ? { to } : {}), ...(rejected ? { rejected } : {}) })),
@@ -317,7 +369,7 @@ export function runPart(message: string): RunPart | null {
 // The question a run asks at an approval, under a key of the run as it is then: an answer to an earlier one shows as that.
 export const RUN_ASKS = "pipeline:";
 export const runAsks = (r: Pick<PipelineRun, "id" | "version">) => `${RUN_ASKS}${r.id}:${r.version}`;
-export type RunChoice = { label: string; action: "approve" | "back" | "stop"; edge?: number; to?: string };
+export type RunChoice = { label: string; action: "approve" | "back" | "stop" | "reject"; edge?: number; to?: string };
 export const sendBack = (r: PipelineRun, to: string) => `Send back to ${stepName(r, to)}`;
 // Its answers, wherever that question shows: yes, one for each way on where the step has several and this is its last
 // approval; or no, back to the step it's about. The run's own thread has every step to send it back to, and every way on
@@ -328,11 +380,13 @@ export function runChoices(r: PipelineRun): RunChoice[] {
   const picks = to[0].when && lastVisit(r).decisions.length + 1 === gates.length;
   return [
     ...(picks ? to.map((e, i): RunChoice => ({ label: e.when!.trim().slice(0, 200), action: "approve", edge: i + 1 })) : [{ label: "Approve", action: "approve" } as const]).slice(0, QUESTION_TAKES - 1),
-    r.visits.length < PIPELINE_LIMIT ? { label: sendBack(r, r.stage), action: "back", to: r.stage } : { label: "Stop the run", action: "stop" },
+    runStage(r).approval ? { label: "Reject", action: "reject" } :
+      workVisits(r) < PIPELINE_LIMIT ? { label: sendBack(r, r.stage), action: "back", to: r.stage } : { label: "Stop the run", action: "stop" },
   ];
 }
 
 export const PIPELINE_LIMIT = 24;
+export const workVisits = (r: PipelineRun) => r.visits.filter((v) => !runStage(r, v.stage).approval).length;
 // The most files a step hands over with its result.
 export const PIPELINE_FILES = 12;
 // What a step or an approval is called where it has only the key the file knows it by.

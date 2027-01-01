@@ -356,10 +356,17 @@ try {
   edit((s) => {
     const x = s.sessions.find((y) => y.key === REVIEW);
     const at = Date.now();
-    x.messages.push({ role: "user", content: cronSays("5806d353-0108", "Weekly review", "Build on this week."), timestamp: at }, { role: "assistant", content: [{ type: "text", text: "This week went fine too." }], timestamp: at + 1 });
+    const provenance = { kind: "internal_system", sourceTool: "cron" };
+    x.messages.push(
+      { role: "user", provenance, content: "Internal instructions", timestamp: at - 1 },
+      { role: "user", provenance, content: cronSays("5806d353-0108", "Weekly review", "Build on this week."), timestamp: at },
+      { role: "assistant", content: [{ type: "text", text: "This week went fine too." }], timestamp: at + 1 },
+    );
     x.updatedAt = at;
   });
   await until(async () => (await get(`/api/sessions/${enc(REVIEW)}`)).messages?.some((m) => m.text === "This week went fine too."));
+  const nextReview = await talkOf(REVIEW);
+  check(nextReview.length === 4 && nextReview[2].routine?.id === "5806d353-0108" && nextReview[2].text === "Build on this week.", "a named session keeps the cron prompt marked internal_system and hides unrelated internal messages", JSON.stringify(nextReview));
   check((await get(`/api/sessions/${enc(REVIEW)}`)).archived, "so does a session a job names");
   await post(`/api/sessions/${enc(REVIEW)}/flag`, { archived: false });
   check(!calls().some((c) => c.method === "chat.send"), "and nothing from its history is sent back to OpenClaw");

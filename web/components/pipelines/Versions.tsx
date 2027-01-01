@@ -39,7 +39,7 @@ function VersionsDialog({ all, newer, changed, onClose }: Props & { onClose: () 
     changed(next);
   };
   const use = async (version: string) => {
-    const next = await send<PipelineWhole>(kept(p.id, "/use"), { version });
+    const next = await send<PipelineWhole>(kept(p.id, "/use"), { version, generation: p.generation });
     if (!next) return;
     await follow(next);
     if (here.current) now(next);

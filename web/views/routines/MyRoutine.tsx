@@ -1,3 +1,4 @@
+import { Worktrees } from "../../components/pipelines/Worktrees.tsx";
 // #/routines/:id: one routine of yours, its runs and its versions (app.ts renderMyRoutine). Its head (and why it's
 // failing, and a change waiting for your OK), the box that starts a thread on it and the threads it has, then what it
 // runs and its runs; on the right, about it.
@@ -7,7 +8,10 @@ import { agentName, fromNow, threadName, verb } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, clock, dayTime, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { go, useRoute } from "../../lib/route.ts";
+import { flowRunsHref, go, useRoute } from "../../lib/route.ts";
+import { ResultPage } from "../flows/Runs.tsx";
+import { canCopyFlow, EditFlow } from "../flows/NewFlow.tsx";
+import { Shell } from "../../components/Shell.tsx";
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { RoutineRow, RoutineView } from "../../lib/types.ts";
@@ -18,36 +22,40 @@ import { LaunchRow, ThreadRow } from "../../components/ThreadRow.tsx";
 import { launchForPage, onPageMachine, pageWriters, reachWords, runTime, shelf } from "../../components/pages/pages.ts";
 import { DiffLines, FeedSwitch, LinkChips, RoutineThreadsCard, TestLine, WrittenBy } from "../../components/routines/parts.tsx";
 import type { RoutineDiff } from "../../components/routines/parts.tsx";
-import { RoutineFormView } from "../../components/routines/RoutineForm.tsx";
-import { base, bumpRoutines, capFirst, openRoutineForm, restoreRoutine, routineAgent, routinesHref, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
+import { base, bumpRoutines, capFirst, restoreRoutine, routineAgent, routinesHref, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
 import { WatcherAbout, WatcherForm } from "../../components/routines/WatcherForm.tsx";
 import { everyWords } from "../../../plugin/shared/watch.ts";
+import { draftOf } from "../../../plugin/shared/pipeline-draft.ts";
+import type { RoutineFlow } from "../../../plugin/shared/types.ts";
 
 // The routine open: what its page read, with its brief from the chrome over it.
 type Full = RoutineView & RoutineRow;
 
 export function MyRoutine() {
-  const { id } = useRoute();
+  const { id, open, tab } = useRoute();
   const brief = useApp((s) => (s.data?.routines || []).find((x) => x.id === id));
   const bump = useRoutineUi((s) => s.bump);
   // Read again when its brief in the chrome changes (a run, a version), and after you do something to it.
   const got = useLoad<RoutineView>(`/api/routines/${encodeURIComponent(id)}`, [brief, bump]);
+  if (open) return <Shell className="shell flow-shell"><ResultPage id={id} run={open} name={brief?.name || got.data?.name || "Flow"} /></Shell>;
   if (got.missing)
     return (
       <div className="shell-msg">
-        <p>There's no such routine here.</p>
+        <p>Flow unavailable.</p>
         <a className="btn" href={routinesHref()}>
-          Every routine
+          All flows
         </a>
       </div>
     );
   const data = got.data;
   const r = data && data.id === id ? ({ ...data, ...(brief || {}) } as Full) : null;
+  if (r && !r.archived && (tab === "edit" || tab === "copy" && canCopyFlow(data)))
+    return <Shell className="shell flow-shell"><EditFlow r={data} copy={tab === "copy"} /></Shell>;
   return (
     <div className="sess-shell">
       <main>
         <p className="crumbs">
-          <a href={routinesHref()}>Routines</a>
+          <a href={routinesHref()}>Flows</a>
           <span className="sep">/</span>
           <span>{r?.name || brief?.name || ""}</span>
         </p>
@@ -92,9 +100,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
   const me = useApp((s) => s.me?.username);
   const page = useApp((s) => (r.page ? (s.data?.pages || []).find((x) => x.id === r.page) : null));
   const thread = useApp((s) => (r.thread ? threadRow(r.thread, s) : null));
-  const form = useRoutineUi((s) => s.form);
   const open = useRoutineUi((s) => s.open);
-  const editing = form?.rid === r.id;
   const isOpen = (k: string) => !!open[`${r.id}:${k}`];
   const fold = (k: string, label: string, n: string, inner: ReactNode) => (
     <>
@@ -132,57 +138,28 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
     ) : null;
   const watcher = r.every?.kind === "watch";
   const changingWatcher = useRoutineUi((s) => s.watcher === r.id);
-  const edit = watcher ? (
-    !changingWatcher && !r.archived ? (
+  const edit = r.archived ? null : <>
+    {watcher && !r.steps && !changingWatcher && !r.generation && (
       <button className="btn btn--line btn--sm" type="button" onClick={() => setRoutineUi({ watcher: r.id, form: null })}>
-        <Icon name="pencil" />
-        Change
+        <Icon name="pencil" />Edit watch
       </button>
-    ) : null
-  ) :
-    r.kind === "agent" && !editing && !r.archived ? (
-      <button className="btn btn--line btn--sm" type="button" onClick={() => openRoutineForm(r)}>
-        <Icon name="pencil" />
-        Change
-      </button>
-    ) : null;
+    )}
+    {!r.waiting && !changingWatcher && <a className="btn btn--line btn--sm" href={`#/flows/${encodeURIComponent(r.id)}?view=edit`}><Icon name="pencil" />Edit</a>}
+    {canCopyFlow(data) && <a className="icon-btn" aria-label="Copy as flow" title="Copy as flow" href={`#/flows/${encodeURIComponent(r.id)}?view=copy`}><Icon name="copy" /></a>}
+  </>;
   const dot = r.archived ? "off" : r.running ? "run" : r.waiting ? "wait" : r.live_v && r.fails >= 2 ? "error" : !r.live_v || !r.on ? "off" : r.last?.ok ? "ok" : "none";
   const state = r.archived
     ? r.archived.page || r.archived.note
-      ? `Archived with its ${r.archived.page ? "page" : "doc"} ${agoText(r.archived.at)}: not running, and back when the ${r.archived.page ? "page" : "doc"} is`
-      : `Removed ${agoText(r.archived.at)}${r.archived.by?.agent ? ` by ${agentName(r.archived.by.agent) || "an agent"}` : r.archived.by?.user && r.archived.by.user !== me ? ` by @${r.archived.by.user}` : ""}: archived, not running`
+      ? `Archived with the ${r.archived.page ? "page" : "doc"} ${agoText(r.archived.at)}`
+      : `Archived ${agoText(r.archived.at)}${r.archived.by?.agent ? ` by ${agentName(r.archived.by.agent) || "an agent"}` : r.archived.by?.user && r.archived.by.user !== me ? ` by @${r.archived.by.user}` : ""}`
     : r.waiting && !r.live_v
       ? "Waits for your OK"
-      : [!r.on ? "Paused" : r.running ? "Running now" : r.next ? `Next ${fromNow(r.next)} · ${dayTime(r.next)}` : r.every?.kind === "manual" ? "Runs when you run it" : "", r.waiting ? `v${r.waiting.v} waits for your OK` : ""].filter(Boolean).join(" · ");
-  // Where each run goes, said after "Each run".
-  const goes =
-    r.kind !== "agent" ? (
-      r.page ? (
-        "writes the widgets it keeps on its page, with no model."
-      ) : r.thread ? (
-        "posts its line to its thread, with no model."
-      ) : (
-        "runs its code, with no model."
-      )
-    ) : r.thread ? (
-      `continues “${thread?.title || "its thread"}”, as a message from this routine.`
-    ) : (
-      <>
-        starts a new thread
-        {r.root ? (
-          <>
-            {" in "}
-            <code>{shortPath(r.root)}</code>
-          </>
-        ) : null}
-        {r.links.some((l) => l.kind === "page") ? ", from its first page" : ""}.
-      </>
-    );
+      : [!r.on ? "Paused" : r.running ? "Running now" : r.next ? `Next ${fromNow(r.next)} · ${dayTime(r.next)}` : "", r.waiting ? `v${r.waiting.v} waits for your OK` : ""].filter(Boolean).join(" · ");
   // A code routine: the widgets it keeps on its page, what it reaches, what it can't keep, and how its newest version
   // did when it was tested.
   const ver = r.versions.find((x) => x.live) || r.versions[0];
   const keeps = (r.keeps || []).map((wid) => page?.widgets?.find((w) => w.id === wid)?.title || wid);
-  const what =
+  const what = r.steps ? <div className="flow-steps">{r.steps.map((s) => <span className="pill" key={s.id}><Icon name={s.kind === "code" ? "code" : s.kind === "approval" ? "hand" : s.kind === "decide" ? "branch" : "agents"} />{s.name}</span>)}</div> :
     r.kind === "agent" ? (
       <pre className="rt-prompt">{r.prompt}</pre>
     ) : (
@@ -277,18 +254,11 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
         {r.about ? <p className="myrt-about">{r.about}</p> : null}
         <div className="rl-links myrt-links">
           <LinkChips links={r.links} />
-          {r.kind === "code" ? <span className="rl-tag">Code, no model</span> : null}
+          {r.kind === "code" && !r.steps ? <span className="rl-tag">Code</span> : null}
         </div>
-        {r.archived ? (
-          <div className="rt-change">
-            <p className="q">Archived. It doesn't run, and it's only under Archived on Routines.</p>
-            <p>
-              Restore puts it back as it was: {r.when}, v{r.live_v || r.code_v}
-              {r.live_v && !r.on ? ", paused" : ""}, with its runs.
-            </p>
-          </div>
-        ) : null}
-        {editing ? <RoutineFormView /> : null}
+        {r.archived && r.live_v && r.on && r.every?.kind !== "manual" && (
+          <p className="rt-change">Restoring resumes the schedule.</p>
+        )}
         {changingWatcher ? <WatcherForm r={r} onDone={() => setRoutineUi({ watcher: null })} /> : null}
         {watcher && !changingWatcher ? <WatcherAbout r={r} /> : null}
         {failing ? (
@@ -303,49 +273,50 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
         <Unsigned r={r} />
       </article>
       <div className="rt-talk">
-        <div>{talks ? <Composer routine={r.id} box={`Ask an agent to change ${r.name}, or about it…`} /> : null}</div>
+        <div>{talks ? <Composer routine={r.id} box={`Ask an agent about ${r.name}…`} /> : null}</div>
         <div>
           <RoutineThreadsCard threads={data.threads} />
         </div>
       </div>
       <article className="card myrt rt-body">
-        {editing || (r.change && !r.live_v) ? null : (
+        {r.change && !r.live_v ? null : (
           <div className="myrt-sec">
-            <p className="myrt-h">{r.kind === "agent" ? "What it asks" : "What it runs"}</p>
+            <p className="myrt-h">{r.steps ? "Steps" : r.kind === "agent" ? "Prompt" : "Code"}</p>
             {what}
-            <p className="myrt-goes">
-              <Icon name="repeat" />
-              <span>Each run {goes}</span>
-            </p>
+            {!r.steps && r.thread && <p className="myrt-goes">
+              <Icon name="repeat" /><a href={`#/threads/${encodeURIComponent(r.thread)}`}>{thread?.title || "Thread"}</a>
+            </p>}
+            {!r.steps && !r.thread && r.root && <p className="myrt-goes"><code>{shortPath(r.root)}</code></p>}
           </div>
         )}
         <div className="myrt-sec">
           <p className="myrt-h">
-            Runs <span className="muted">{r.runs.length || ""}</span>
+            <a href={flowRunsHref(`rt:${r.id}`)}>Runs</a>
           </p>
+          {r.versions?.some((v) => v.worktree || v.flow?.definition.graph.stages.some((s) => s.worktree)) && <Worktrees flow={`routine:${r.id}`} />}
           <Runs r={r} />
         </div>
         <div className="rtc-folds">
-          {fold("code", r.kind === "code" ? "Code" : "Versions", `v${r.code_v}`, <Versions r={r} />)}
+          {fold("code", !r.steps && r.kind === "code" ? "Code" : "Versions", `v${r.code_v}`, <Versions r={r} />)}
           {r.archived
             ? null
             : fold(
                 "remove",
-                "Remove it",
+                "Archive",
                 "",
                 <>
-                  <p className="muted">{r.kind === "code" && r.page ? "It stops running and goes to Archived on Routines. The page's widgets stay as they are, no longer kept up to date. Restore puts it back." : "It stops running and goes to Archived on Routines. Threads stay. Restore puts it back."}</p>
+                  {r.kind === "code" && r.page && <p className="muted">Widget updates stop.</p>}
                   <Act
                     className="btn btn--sm"
                     onAct={async () => {
                       const res = await post(`/api/routines/${encodeURIComponent(r.id)}/remove`);
                       if (!res.ok) return false;
-                      toast("Removed. It's under Archived on Routines, to restore.");
+                      toast("Flow archived.");
                       go(routinesHref());
                       return true;
                     }}
                   >
-                    Remove {r.name}
+                    Archive {r.name}
                   </Act>
                 </>,
               )}
@@ -397,7 +368,9 @@ function Runs({ r }: { r: Full }) {
   if (!r.runs.length) return <p className="muted rt-none">{r.live_v ? (r.next ? `It hasn't run yet. The first run is ${fromNow(r.next)}, ${dayTime(r.next)}.` : "It hasn't run yet.") : "Nothing runs until you OK it."}</p>;
   const row = (x: Full["runs"][number]) => {
     let what: ReactNode;
-    if (x.skipped) what = <span className="muted">Skipped: {x.skipped}</span>;
+    if (x.unknown) what = <span className="muted">Outcome unknown</span>;
+    else if (x.pending) what = "Running";
+    else if (x.skipped) what = <span className="muted">Skipped · {x.skipped}</span>;
     else if (!x.ok) what = <span className="err">{(x.error || "").split("\n")[0]}</span>;
     else if (r.kind === "agent") {
       const s = x.post && (rows[x.post] || more[x.post]);
@@ -415,7 +388,7 @@ function Runs({ r }: { r: Full }) {
       ) : r.thread ? (
         "Sent to the thread"
       ) : x.lid ? (
-        <span className="muted">Starting its thread…</span>
+        <span className="muted">Starting thread…</span>
       ) : (
         "Started"
       );
@@ -434,11 +407,11 @@ function Runs({ r }: { r: Full }) {
       <tr key={x.id}>
         <td>{dayTime(x.at)}</td>
         <td>
-          <span className={`rt-dot rt-dot--${x.skipped ? "off" : x.ok ? "ok" : "error"}`} />
+          <span className={`rt-dot rt-dot--${x.unknown ? "wait" : x.pending ? "run" : x.skipped ? "off" : x.ok ? "ok" : "error"}`} />
           {what}
           {why ? <> {why}</> : null}
         </td>
-        <td className="ms">{x.ms != null && !x.skipped ? runTime(x.ms) : ""}</td>
+        <td className="ms">{x.ms != null && !x.skipped && !x.pending && !x.unknown ? runTime(x.ms) : ""}</td>
       </tr>
     );
   };
@@ -482,41 +455,79 @@ function Unsigned({ r }: { r: Full }) {
   );
 }
 
+function GraphVersion({ flow }: { flow: RoutineFlow }) {
+  const { steps, start } = draftOf(flow.definition, flow.picks);
+  const title = (id: string) => steps.find((s) => s.id === id)?.name || "End";
+  return <div className="flow-version">
+    <p>{flow.machine} · <code>{flow.root || "Home folder"}</code></p>
+    {steps.map((s) => {
+      const worker = flow.definition.team.find((x) => x.id === s.worker);
+      const reach = s.script?.reach;
+      return <section key={s.id}>
+        <strong>{s.id === start && <Icon name="play" />}{s.name}</strong>
+        <div>{s.approval ? "Approval" : s.decide ? "Decide · " + s.decide.connector : [
+          s.script ? "Code" : [s.agent || s.harness, s.model, s.effort, s.mode].filter(Boolean).join(" · "),
+          s.worktree ? "Run’s worktree" : "Current folder",
+        ].join(" · ")}</div>
+        {reach && <div className="flow-grants">{reach.commands.map((a) => <code key={"sh/" + a}>{a}</code>)}{reach.tools.map((t) => <code key={t}>{t}</code>)}
+          {s.script.dashboard?.keeps.map((id) => <code key={"widget/" + id}>{s.script.dashboard.page}/{id}</code>)}</div>}
+        {s.inputFrom && <div>From {title(s.inputFrom)}{s.inputKey && ` · ${s.inputKey}`}</div>}
+        <pre className="rt-code rt-code--wrap">{s.script?.code || [worker?.instructions, s.prompt, s.inputs, s.outputs].filter(Boolean).join("\n\n")}</pre>
+        {s.gates.map((g) => <p key={g.id}>{g.name} · {g.prompt}</p>)}
+        {s.to.map((e, i) => <div key={i}>{e.when} → {title(e.stage)}</div>)}
+      </section>;
+    })}
+  </div>;
+}
+
 function Change({ r }: { r: Full }) {
   const c = r.versions.find((x) => x.v === r.change.v);
   const live = r.versions.find((x) => x.live);
   if (!c) return null;
   const ok = (use: boolean) => async () => {
     const res = await post(`/api/routines/${encodeURIComponent(r.id)}/ok`, { v: c.v, use });
-    if (res.ok) toast(use ? "It's on. It runs at its next time." : "Kept as it was.");
+    if (!res.ok) return false;
+    toast(use ? `Approved v${c.v}.` : live ? `Kept v${live.v}.` : "Proposal declined.");
     bumpRoutines();
     return true;
   };
   return (
     <div className="rt-change">
       <p className="q">
-        <WrittenBy by={c.by} /> {live ? `changed it: v${c.v} waits for your OK` : `wants to run it ${r.when}`}
+        <WrittenBy by={c.by} /> proposed v{c.v} · {r.when}
       </p>
       {c.summary ? <p>“{c.summary}”</p> : null}
-      {r.change.also?.length ? <p>It also {r.change.also.join(", ")}.</p> : null}
-      {r.kind === "code" ? (
+      {r.change.also?.length && !c.flow ? <p>{r.change.also.join(", ")}</p> : null}
+      {!c.flow && r.kind === "code" ? (
         <>
           <p>
-            It reaches <b>{reachWords(c.reach)}</b>.
+            Access · <b>{reachWords(c.reach)}</b>
           </p>
           <TestLine t={c.test} />
         </>
       ) : null}
-      <pre className={`rt-code${r.kind === "agent" ? " rt-code--wrap" : ""}`}>{r.change.diff ? <DiffLines d={r.change.diff as RoutineDiff} /> : (c.prompt ?? c.code ?? "")}</pre>
+      {c.flow ? <>
+        <GraphVersion flow={c.flow} />
+        {r.change.diff && <details className="rt-diff"><summary>Compare with v{live?.v}</summary><pre className="rt-code"><DiffLines d={r.change.diff as RoutineDiff} /></pre></details>}
+        {!!r.change.access?.length && <div className="flow-version">
+          <strong>{live ? "New access" : "Access"}</strong>
+          {r.change.access.map(({ id, name, commands, tools, widgets, changes }) => <section key={id}>
+            <strong>{name}</strong>
+            {!!commands.length && <div>Commands · <code>{commands.join(", ")}</code></div>}
+            {!!tools.length && <div>Tools · <code>{tools.join(", ")}</code></div>}
+            {!!widgets.length && <div>Widgets · <code>{widgets.join(", ")}</code></div>}
+            {changes.map((text) => <div key={text}>{text}</div>)}
+          </section>)}
+        </div>}
+      </> : <pre className={`rt-code${r.kind === "agent" ? " rt-code--wrap" : ""}`}>{r.change.diff ? <DiffLines d={r.change.diff as RoutineDiff} /> : (c.prompt ?? c.code ?? "")}</pre>}
       <div className="acts">
         <Act className="btn btn--dark btn--sm" onAct={ok(true)}>
           <Icon name="check" />
-          {live ? `Use v${c.v}` : "Turn it on"}
+          Approve v{c.v}
         </Act>
         <Act className="btn btn--sm" onAct={ok(false)}>
-          {live ? `Keep v${live.v}` : "Not now"}
+          {live ? `Keep v${live.v}` : "Decline"}
         </Act>
-        {live ? <small>v{live.v} keeps running until you choose.</small> : null}
       </div>
     </div>
   );
@@ -550,14 +561,14 @@ function Versions({ r }: { r: Full }) {
       {diff ? (
         <details className="rt-diff">
           <summary>
-            What changed from v{c.from} (+{diff.added} −{diff.removed}){also?.length ? `, and it ${also.join(", ")}` : ""}
+            Changes since v{c.from} (+{diff.added} −{diff.removed}){also?.length && !c.flow ? ` · ${also.join(", ")}` : ""}
           </summary>
           <pre className={`rt-code${c.prompt != null ? " rt-code--wrap" : ""}`}>
             <DiffLines d={diff} />
           </pre>
         </details>
       ) : null}
-      <pre className={`rt-code${c.prompt != null ? " rt-code--wrap" : ""}`}>{c.prompt ?? c.code ?? ""}</pre>
+      {c.flow ? <GraphVersion flow={c.flow} /> : <pre className={`rt-code${c.prompt != null ? " rt-code--wrap" : ""}`}>{c.prompt ?? c.code ?? ""}</pre>}
     </>
   );
 }
@@ -583,9 +594,14 @@ function About({ r }: { r: Full }) {
     );
   return (
     <section className="card rail-card">
-      <h3 className="rail-h">About this routine</h3>
+      <h3 className="rail-h">Flow details</h3>
       <dl className="kv">
-        {r.kind === "agent" ? (
+        {r.steps ? (
+          <>
+            <dt>Steps</dt>
+            <dd>{r.steps.length}</dd>
+          </>
+        ) : r.kind === "agent" ? (
           <>
             <dt>Runs as</dt>
             <dd>
@@ -598,10 +614,10 @@ function About({ r }: { r: Full }) {
         ) : (
           <>
             <dt>Runs</dt>
-            <dd>Code, with no model</dd>
+            <dd>Code</dd>
           </>
         )}
-        {r.model ? (
+        {!r.steps && r.model ? (
           <>
             <dt>Model</dt>
             <dd>{r.model}</dd>
@@ -622,8 +638,7 @@ function About({ r }: { r: Full }) {
             {r.watch.check ? <dd title={`The check, on ${r.watch.check.machine || "its machine"}`}>Every {everyWords(r.watch.check.every)}</dd> : <dd title="With each sync of its connector">Every 2 minutes</dd>}
           </>
         ) : null}
-        <dt>Runs on</dt>
-        <dd title="While agentbook runs there">{machine || "this machine"}</dd>
+        {(r.target || machine) && <><dt>Machine</dt><dd>{r.target || machine}</dd></>}
         {r.archived ? null : <FeedSwitch url={base(r.id)} on={r.feed} />}
       </dl>
     </section>

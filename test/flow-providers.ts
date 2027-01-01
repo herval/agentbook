@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+import "./harness-tmp.ts";
+import assert from "node:assert/strict";
+import path from "node:path";
+import os from "node:os";
+import fs from "node:fs";
+import { Storage } from "../plugin/shared/storage.ts";
+import { ProviderRuns } from "../plugin/shared/storage/provider-runs.ts";
+import { collect } from "../plugin/cli/provider-runs.ts";
+import { providerJobs } from "../plugin/shared/flow-providers.ts";
+
+const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "flow-provider-")), "storage.db");
+let storage = new Storage(file);
+let history = storage.use(ProviderRuns);
+const source = "gateway", id = "release";
+const at = (n: number) => new Date(Date.UTC(2026, 10, 4, 3, n)).toISOString();
+const job = { id, source, name: "Release", last: at(3), enabled: false, running: at(4) };
+const trigger = { id, source: "claude-account", last: at(3), group: "cloud" };
+const copy = { ...trigger, last: at(2) };
+const lists = {
+  desk: [job, trigger],
+  notebook: [job, copy],
+  another: [{ ...job, source: "local-gateway" }, { ...trigger, source: "second-account" }],
+};
+const current = providerJobs(lists, (x) => x === "desk");
+assert.equal(current.size, 4);
+assert.equal([...current.values()].find((x) => x.job.source === source).agent, "notebook");
+assert.equal([...providerJobs(lists, () => false).values()].find((x) => x.job.source === "claude-account").agent, "desk");
+console.log("PASS  Same trigger or gateway on two machines appears once. Two accounts and two gateways stay distinct.");
+const row = (n: number) => ({ id: "run-" + n, at: at(n), status: "ok", ...(n === 2 ? {} : { summary: "Ready", post: "same-thread" }) });
+const list = [row(3), row(2), row(1)];
+const read = async (_job, offset: number) => ({ runs: list.slice(offset, offset + 2), more: offset + 2 < list.length });
+const record = collect(history);
+await record([job], read);
+assert.deepEqual(history.page(source, id, 0, { runs: [] }).runs, list);
+assert.deepEqual(history.past(source, [job]), []);
+assert.deepEqual(history.past("someone else", []), []);
+storage.close();
+storage = new Storage(file);
+history = storage.use(ProviderRuns);
+list.splice(0, 3, row(4), row(3));
+await collect(history)([{ ...job, last: at(4), running: null }], read);
+const cleared = history.page(source, id, 0, { runs: [], error: "Disconnected" });
+assert.equal(cleared.total, 4);
+assert.equal(cleared.error, "Disconnected");
+assert.deepEqual(cleared.runs, [row(4), row(3), row(2), row(1)]);
+assert.equal(history.get("another", id, "run-2"), undefined);
+history.record(source, id, [{ ...row(4), status: "running", summary: null }]);
+assert.equal(history.get(source, id, "run-4").status, "ok");
+assert.equal(history.get(source, id, "run-4").summary, "Ready");
+const raw = { ...row(4), at: at(0), status: "running", events: ["transcript"], token: "credential", url: "https://example.org/private", summary: "stale" };
+history.record(source, id, [raw]);
+assert.deepEqual(history.get(source, id, "run-4"), row(4));
+const past = history.past(source, []);
+assert.deepEqual(past, [{ source, id, name: "Release", past: true, enabled: false, acts: [], last: at(4) }]);
+assert.equal(providerJobs<typeof past[number] | typeof job>({ a: past, b: [job] }, () => false).get(`provider:${source}:${id}`).agent, "b");
+console.log("PASS  Retired jobs expose history to the same provider only, without controls, credentials or transcripts.");
+const batch = Array.from({ length: 80 }, (_, i) => ({ ...row(i), id: "a/" + String(i).padStart(3, "0"), at: at(0) }));
+history.record(source, "many", batch);
+const first = history.page(source, "many", 0, { runs: [] }, "");
+assert.equal(first.runs.length, 50);
+history.record(source, "many", [row(99)]);
+const older = history.page(source, "many", 0, { runs: [] }, first.next.slice(first.next.indexOf("/") + 1));
+assert.equal(older.runs.length, 30);
+assert.deepEqual([...first.runs, ...older.runs], batch.reverse());
+assert.equal(older.more, false);
+assert.equal(older.available, 81);
+assert.equal(older.total, older.available);
+const truncated = history.page(source, "many", 50, { runs: [], total: 90 }, first.next.slice(first.next.indexOf("/") + 1));
+assert.equal(truncated.total - truncated.available, 9);
+console.log("PASS  Same-time provider results keep their page when a new run arrives.");
+storage.close();
+console.log("PASS  Quiet checks, repeated reports to one thread and older pages survive expiration, restart and a stale active update.");

@@ -50,7 +50,7 @@ import type { Share } from "../../plugin/shared/api.ts";
 import { noteMay, noteRole, pageKeepers, pageMay } from "../core/may.ts";
 import { actingAs, agentSees, agentSeesTask, agentsHeld, asHeld } from "../core/acting.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
-import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
+import { flowAdmission, flowStep, flowsReadForAgent, flowsWriteForAgent, routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts, hearsGroup, seesGroup } from "./groups.ts";
 import { threadsFor } from "./admin-threads.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
@@ -335,7 +335,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
 // An MCP server only when its owner ticked the machine there (mcp-calls.ts).
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "tasks/book", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/app", "mcp/ran", "mcp/names", "site/ask"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "tasks/book", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "flows/read", "flows/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/app", "mcp/ran", "mcp/names", "site/ask"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -346,9 +346,10 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   if (!namesOnlyText(b) || !namesOnlyText(b.write)) return { error: "What an ask names, it names by its id, as text.", status: 400 };
   const theirs = (r: { machine?: string | null } | undefined) => !!r && recordMachine(r) !== m;
   const named = (kind: "pages" | "notes" | "routines" | "groups", id: unknown) => (typeof id === "string" && id ? theirs(state[kind]?.[id]) : false);
-  const w = (b.write || {}) as { page?: unknown; dashboard?: unknown; artifact?: unknown; thread?: unknown; routine?: unknown };
+  const w = (b.write || {}) as { page?: unknown; dashboard?: unknown; artifact?: unknown; thread?: unknown; routine?: unknown; flow?: unknown };
   // What it names, another machine's: as if it weren't here. One elsewhere (@alice/…) isn't its own either.
   if ([b.page, w.page, w.artifact].some((x) => isElsewhere(x))) return refuse;
+  if (what === "flows/write" && typeof w.flow === "string" && named("routines", w.flow.replace(/^rt:/, ""))) return refuse;
   if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("pages", w.artifact) || named("pages", b.artifact) || named("notes", b.artifact) || named("notes", b.note) || named("notes", b.parent) || named("routines", b.routine) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
   const ownThread = (id: unknown) => typeof id !== "string" || !id || id === "this" || postRef(relay.idOf(D, id))?.D === D || postRef(id)?.D === D;
   if (!ownThread(b.thread) || !ownThread(w.thread)) return { error: "No such thread here: it's another machine's.", status: 404 };
@@ -374,11 +375,12 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   const r = await askFor(D, what, b, m);
   // Lists: its own only.
   if (!r || r.error) return r;
-  const keep = (kind: "pages" | "notes" | "groups" | "tasks") => (x: { id?: string }) => !!x?.id && !!state[kind]?.[x.id] && !theirs(state[kind][x.id]);
+  const keep = (kind: "pages" | "notes" | "groups" | "tasks" | "routines") => (x: { id?: string }) => !!x?.id && !!state[kind]?.[x.id] && !theirs(state[kind][x.id]);
   if (what === "pages/list") return { ...r, pages: (r.pages as { id?: string }[]).filter(keep("pages")) };
   if (what === "notes/list") return { ...r, notes: (r.notes as { id?: string }[]).filter(keep("notes")) };
   if (what === "group/list") return { ...r, groups: (r.groups as { id?: string }[]).filter(keep("groups")) };
   if (what === "tasks") return { ...r, open: (r.open as { id?: string }[]).filter(keep("tasks")), done: (r.done as { id?: string }[]).filter(keep("tasks")) };
+  if (what === "flows/read" && Array.isArray(r.flows)) return { ...r, flows: (r.flows as { id?: string }[]).filter(keep("routines")) };
   if (what === "routines/read" && Array.isArray(r.routines)) return { ...r, routines: (r.routines as { id?: string }[]).filter((x) => !!x?.id && !theirs(state.routines[x.id])) };
   return r;
 }
@@ -419,6 +421,14 @@ const mayTask = (o: User, id: unknown): boolean => {
 const noneElsewhere = (o: User, page: unknown): Reply => ({ error: `No artifact "${str(page, 200)}" that you can see. ab_page_list lists them: one of theirs is there once ${o.display_name || o.username} is on it and adds you, under the artifact on its owner's profile.`, status: 404 });
 async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | null = null): Promise<Reply> {
   const m = spoke ? null : spokeAsking(D);
+  if (what === "flows/step" || what === "flows/admit") {
+    const body = b as unknown as import("../../plugin/shared/flow-steps.ts").Exchange;
+    const r = typeof body?.rid === "string" && state.routines[body.rid];
+    if (b?.post || b?.agent || !r || m && (recordMachine(r) !== m || r.page && recordMachine(state.pages[r.page]) !== m))
+      return { error: "No matching flow on the machine.", status: 404 };
+    if (what === "flows/admit") return flowAdmission(D, b as unknown as import("../../plugin/shared/flow-steps.ts").Admission);
+    return flowStep(D, body);
+  }
   if (m) return spokeAsk(D, m, what, b);
   const person = ownerOf(D);
   if (!person) return { error: "Nobody has signed up on this agentbook yet.", status: 409 };
@@ -646,6 +656,10 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return noteSuggestForAgent(o, me, b);
     case "notes/comment":
       return b.page ? pageCommentForAgent(o, me, b) : noteCommentForAgent(o, me, b);
+    case "flows/read":
+      return flowsReadForAgent(o, me, str(b.page, 120), b.routine ? str(b.routine, 60) : null);
+    case "flows/write":
+      return flowsWriteForAgent(D, o, me, b.write || {});
     case "routines/read":
       return routinesReadForAgent(o, me, str(b.page, 120), b.routine ? str(b.routine, 60) : null);
     case "routines/write":

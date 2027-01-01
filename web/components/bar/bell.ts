@@ -65,7 +65,7 @@ export interface Failing {
   pipeline?: boolean;
 }
 
-export const failingWords = (f: Failing) => (f.times > 1 ? `Failed ${f.times}×` : f.pipeline ? "Pipeline didn't start" : "Routine failed");
+export const failingWords = (f: Failing) => (f.times > 1 ? `Failed ${f.times}×` : f.pipeline ? "Flow didn’t start" : "Flow failed");
 
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's

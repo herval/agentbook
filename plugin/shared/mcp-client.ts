@@ -224,7 +224,7 @@ export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch
   let talking: Promise<McpTalk> | null = null;
   let n = 0;
 
-  async function request(t: McpTalk, method: string, params: Record<string, unknown>, { timeout = MCP_CALL_MS, extra = {}, notify = false }: { timeout?: number; extra?: Record<string, string>; notify?: boolean } = {}): Promise<RpcResult | null> {
+  async function request(t: McpTalk, method: string, params: Record<string, unknown>, { timeout = MCP_CALL_MS, extra = {}, notify = false, signal }: { timeout?: number; extra?: Record<string, string>; notify?: boolean; signal?: AbortSignal } = {}): Promise<RpcResult | null> {
     const id = ++n;
     const body: Record<string, unknown> = { ...params };
     if (t.now) body._meta = { "io.modelcontextprotocol/protocolVersion": t.version, "io.modelcontextprotocol/clientInfo": me, "io.modelcontextprotocol/clientCapabilities": capabilities };
@@ -234,7 +234,8 @@ export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch
     if (t.now) head["mcp-method"] = method;
     if (t.session) head["mcp-session-id"] = t.session;
     try {
-      const res = await send(url, { method: "POST", headers: head, body: JSON.stringify({ jsonrpc: "2.0", ...(notify ? {} : { id }), method, params: body }), signal: AbortSignal.timeout(timeout) });
+      signal?.throwIfAborted();
+      const res = await send(url, { method: "POST", headers: head, body: JSON.stringify({ jsonrpc: "2.0", ...(notify ? {} : { id }), method, params: body }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout) });
       if (!t.now) t.session = res.headers.get("mcp-session-id") || t.session;
       if (notify) {
         await textIn(name, res);
@@ -319,7 +320,7 @@ export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch
     }));
 
   // A request, once how the server talks is known: again from the hello when its session had lapsed.
-  async function ask(method: string, params: Record<string, unknown>, o: { timeout?: number; extra?: Record<string, string> } = {}): Promise<RpcResult> {
+  async function ask(method: string, params: Record<string, unknown>, o: { timeout?: number; extra?: Record<string, string>; signal?: AbortSignal } = {}): Promise<RpcResult> {
     try {
       return await request(await talk(), method, params, o);
     } catch (e) {
@@ -347,14 +348,14 @@ export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch
   }
 
   // Run a tool. `schema` is what the server said it takes, for the arguments that go in headers too.
-  async function call(tool: string, args: Record<string, unknown> | null | undefined, { timeout = MCP_CALL_MS, schema }: { timeout?: number; schema?: JsonSchema } = {}): Promise<McpAnswer> {
+  async function call(tool: string, args: Record<string, unknown> | null | undefined, { timeout = MCP_CALL_MS, schema, signal }: { timeout?: number; schema?: JsonSchema; signal?: AbortSignal } = {}): Promise<McpAnswer> {
     const params = { name: tool, arguments: args || {} };
     const run = async (takes: unknown) => {
       const t = await talk();
       const extra = t.now ? { "mcp-name": headerValue(tool), ...paramHeaders(takes, params.arguments) } : {};
       let state: string | undefined;
       for (let round = 0; ; round++) {
-        const r = await ask("tools/call", { ...params, ...(state ? { requestState: state } : {}) }, { timeout, extra });
+        const r = await ask("tools/call", { ...params, ...(state ? { requestState: state } : {}) }, { timeout, extra, signal });
         if (r?.resultType !== "input_required") return r;
         if (Object.keys(r.inputRequests || {}).length) throw mcpError("rpc", 502, `${name} asked the person something in the middle of ${tool}, which agentbook can't show them.`);
         if (!r.requestState || round >= ROUNDS_MAX) throw mcpError("rpc", 502, `${name} didn't finish ${tool}.`);

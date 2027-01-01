@@ -91,7 +91,7 @@ export interface LiveOptions<R extends LiveReq, C extends object> {
   threadOf: (req: R, id: string) => LiveThread | null;
   worksOf?: (req: R, id: string) => boolean;
   deviceOf?: (id: string) => string | null;
-  feedOf?: ((req: R, params: FeedParams, ctx: C) => LiveFeed) | null;
+  feedOf?: ((req: R, params: FeedParams, ctx: C, window?: { n: number }) => LiveFeed) | null;
   sideOf?: ((req: R, ctx: C) => Side) | null;
   postOf?: ((req: R, id: string, ctx: C) => object | null) | null;
   whoIs?: ((req: R, ctx: C) => R["user"] | null) | null;
@@ -537,7 +537,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
   // goes; a thread takes the place of the start it came from; a start goes on top. What else came in above where it
   // has got to is new: the page says how many, and asks for them.
   function flushFeed(p: LivePage<R>, s: FeedSlot, ctx: C, json1: (r: unknown) => string) {
-    const f = feedOf(p.req, s.params, ctx);
+    const f = feedOf(p.req, s.params, ctx, { n: s.shown.length + 100 });
     const listed = new Set(f.list.map((it) => it.key));
     const out: FeedEvent = { v: s.v };
     const shown: string[] = [];

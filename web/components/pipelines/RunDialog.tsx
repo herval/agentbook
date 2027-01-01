@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import type { Draft, DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
 import type { PipelineRow, PipelineRun, PipelineWhole } from "../../../plugin/shared/pipelines.ts";
+import { PIPELINE_AGENT } from "../../../plugin/shared/pipelines.ts";
 import { machineOf } from "../../lib/agents.ts";
 import { getJSON } from "../../lib/api.ts";
+import { runRoutine } from "../routines/routines.ts";
 import { go, pipelinesHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { Dialog } from "../Dialog.tsx";
@@ -18,8 +20,9 @@ import { doerOf, lacks } from "./who.tsx";
 export type Ready = { name: string; asks: string; full: string[]; missing: string; who: { agent: string; picks: Record<string, string> } };
 type Step = Pick<DraftStep, "id" | "name" | "harness" | "agent" | "mode">;
 function readyAt(loc: Location, { name, asks, start, steps }: { name: string; asks: string; start: string; steps: Step[] }): Ready {
-  const lost = steps.find((s) => !doerOf(loc, s));
-  const picks = Object.fromEntries(steps.map((s) => [s.id, doerOf(loc, s)?.id]));
+  const local = (s: Step) => s.harness === "code" || s.harness === "approval";
+  const lost = steps.find((s) => !local(s) && !doerOf(loc, s));
+  const picks = Object.fromEntries(steps.map((s) => [s.id, local(s) ? PIPELINE_AGENT : doerOf(loc, s)?.id]));
   return { name, asks, full: steps.filter((s) => s.mode === "full").map((s) => s.name.trim()), missing: lost ? lacks(loc, lost) : "", who: { agent: picks[start], picks } };
 }
 // Of one as it's kept, and of one that's being changed at that place.
@@ -119,15 +122,15 @@ function RunDialog({ places, loc, ready, which, before, input, setInput, onClose
   );
 }
 
-export function RunButton(starting: Starting) {
+export function RunButton({ iconLabel, ...starting }: Starting & { iconLabel?: string }) {
   const [open, setOpen] = useState(false);
   // What's typed is still there after the dialog was closed.
   const [input, setInput] = useState("");
   return (
     <>
-      <button type="button" className="btn btn--dark" onClick={() => setOpen(true)}>
+      <button type="button" className={iconLabel ? "icon-btn" : "btn btn--dark"} aria-label={iconLabel} title={iconLabel} onClick={() => setOpen(true)}>
         <Icon name="play" />
-        Run
+        {!iconLabel && "Run"}
       </button>
       {open && <RunDialog {...starting} input={input} setInput={setInput} onClose={() => setOpen(false)} />}
     </>
@@ -141,6 +144,10 @@ export function RunAgain({ s }: { s: Run }) {
   const [input, setInput] = useState("");
   async function open() {
     const { run, workspace, folder, pipeline, path, name } = s.pipeline;
+    if (pipeline?.startsWith("routine:")) {
+      await runRoutine({ id: pipeline.slice(8) });
+      return;
+    }
     const machine = machineOf(s);
     // From before agentbook kept pipelines: the page finds what was imported from that file since, or imports that.
     if (!pipeline) return go(pipelinesHref({ workspace, machine, folder, path }));

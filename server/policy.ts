@@ -158,10 +158,10 @@ const AGENT: (keyof AgentView)[] = ["id", "name", "kind", "runtime", "glyph", "c
 // A pipeline's run on its thread: its steps, by name, and how it went. Not which of its owner's pipelines that is, when a
 // step goes on to which other (its agent is told that), the threads its steps ran in, which are their own to share, what they
 // ran on, why its machine ended one, or which agents did them, but for those they see.
-const courseForOthers = ({ run, workspace, folder, pipeline, v, path, revision, error, ...c }: PipelineCourse, shown: Shown): PipelineCourse => ({
+const courseForOthers = ({ run, workspace, folder, pipeline, v, path, revision, error, replacedBy, replaces, waitingFor, worktree, ...c }: PipelineCourse, shown: Shown): PipelineCourse => ({
   ...c,
   ...(error ? { error: c.visits.at(-1)?.error && !c.visits.at(-1).told ? NO_RESULT : error } : {}),
-  stages: c.stages.map(({ model, effort, mode, to, ...s }) => ({ ...s, agent: s.agent && shown(s.agent) ? s.agent : null, to: to.map(({ stage }) => ({ stage })) })),
+  stages: c.stages.map(({ model, effort, mode, to, worktree, ...s }) => ({ ...s, agent: s.agent && shown(s.agent) ? s.agent : null, to: to.map(({ stage }) => ({ stage })) })),
   visits: c.visits.map(({ post, agent, error, ...v }) => ({ ...v, ...(error ? { error: v.told ? error : NO_RESULT } : {}), ...(agent && shown(agent) ? { agent } : {}) })),
 });
 // A post as someone other than its owner sees it: by its owner, and by its agent when they know it too. `work`:

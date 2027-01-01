@@ -232,6 +232,42 @@ try {
   assert.deepEqual((await spots(repo.id)).map((c) => c.older), [undefined, undefined]);
   console.log("PASS  a machine with an older agentbook-cli runs none, and says what to update");
 
+  // Conversion uses the original machine ids and schedule slots. In
+  // particular, the page never starts a second copy of either schedule.
+  const saved = await versions();
+  const convert = { draft: draftOf(timed.definition), was: timed.live, adopt: true, flows: true };
+  await hello("flows");
+  const pathTo = "/api/pipelines/" + p.id;
+  assert.match((await request(pathTo, convert, 409)).error, /laptop/);
+  await hello();
+  const upgraded = (await request(pathTo, convert)).pipeline;
+  assert.equal(upgraded.generation, 1);
+  assert.deepEqual([upgraded.id, upgraded.live, upgraded.path, upgraded.picks], [p.id, timed.live, timed.path, timed.picks]);
+  assert.deepEqual(await versions(), saved);
+  assert.deepEqual(await on(), ["desk v5 0 7 * * *", "laptop v5 0 7 * * *"]);
+  await request(pathTo, { was: timed.live, draft: convert.draft }, 409);
+  await request(pathTo, { ...convert, generation: 0, over: true }, 409);
+  await request(pathTo + "/delete", {}, 409);
+  await request(pathTo + "/archive", { generation: 1, archived: true }, 409);
+  const fourth = saved.versions.find((v) => v.v === 4);
+  const using = await request(pathTo + "/use", { version: fourth.id, generation: 1 });
+  assert.equal(using.pipeline.generation, 2);
+  await request(pathTo + "/use", { version: timed.live, generation: 2 });
+  await request(pathTo, { ...convert, generation: 1 }, 409);
+  assert.deepEqual(await on(), ["desk v5 0 7 * * *", "laptop v5 0 7 * * *"]);
+  console.log("PASS  adoption preserves origin, version ids and per-checkout clocks, including across stale and older writers");
+
+  const temporary = (await request("/api/pipelines", { flows: true, adopt: true, workspace: repo.id, draft: { ...convert.draft, name: "Archive example" } })).pipeline;
+  const target = "/api/pipelines/" + temporary.id;
+  const archived = (await request(target + "/archive", { archived: true, generation: 1 })).pipeline;
+  assert.equal(archived.archived, true);
+  assert.ok(!(await list()).pipelines.some((x) => x.id === temporary.id));
+  await send(mine, { action: "run", ...atWork(archived, mine) }, 409);
+  const restored = (await request(target + "/archive", { archived: false, generation: archived.generation })).pipeline;
+  assert.deepEqual([restored.on, restored.live, restored.versions], [[], temporary.live, 1]);
+  await request(target + "/archive", { archived: true, generation: restored.generation });
+  console.log("PASS  archive preserves the definition and restore leaves every schedule off");
+
   // ---------- deleting ----------
   // The first workspace goes, and the next has the pipelines from then on. The desk is still where one is on.
   await request(`/api/workspaces/${repo.id}/delete`, {});
@@ -261,6 +297,15 @@ try {
   assert.equal(signedOn("laptop").length, 1);
   laptop = spawnAgentbook({ env: lapEnv, stdio: process.env.DEBUG ? "inherit" : "ignore" });
   await until(() => !signedOn("laptop").length, "A deleted pipeline's schedule is still on where its machine was off");
+  for (const at of [mine, theirs]) {
+    const link = `/api/pipeline-runs?history=1&machine=${at.machine}`;
+    const { runs, unread } = await request(link);
+    assert.deepEqual(unread, []);
+    assert.deepEqual(runs.map((r) => [r.pipeline, r.input, r.v]), [[p.id, `On ${at.machine}`, 4]]);
+    const kept = await request(link + "&id=" + runs[0].id);
+    assert.equal(kept.run.input, runs[0].input);
+  }
+  console.log("PASS  Machine history, including run evidence, survives removing the last workspace and reconnecting.");
   console.log("PASS  a workspace's pipelines stay with another of the same repository, and are gone from every machine with the last");
 } finally {
   desk.kill();

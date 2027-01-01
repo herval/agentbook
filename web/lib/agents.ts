@@ -82,7 +82,7 @@ export const connecting = (a) => a.link?.state === "connecting" && !a.link.since
 // An agent is active while a post of its is working, idle when it's there with nothing running, or offline.
 export const presence = (a) => (a.offline ? "offline" : a.working ? "active" : "idle");
 // A pipeline's run says how that's going, which isn't a turn of an agent's.
-const RUN_VERB = { running: "is running", waiting: "needs you", failed: "failed", stopped: "is stopped", rejected: "is rejected", succeeded: "is done" };
+const RUN_VERB = { replaced: "was replaced", running: "is running", waiting: "needs you", failed: "failed", stopped: "is stopped", rejected: "is rejected", succeeded: "is done" };
 export const VERB = { working: "is working", needs: "needs you", waiting: "is waiting for its owner", idle: "is waiting for a prompt", done: "is idle" };
 // What a post on a machine that's off is doing now, nobody knows (its agent says "offline", its chip "Off"). One you
 // archived and that isn't running or waiting on anyone says so, not "idle".
@@ -182,6 +182,7 @@ export function wsNote(w): string {
 export function everyWords(ms) {
   const m = Math.max(1, Math.round(ms / 60e3));
   const each = (n, unit) => (n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`);
+  if (ms > 0 && ms % 60e3) return each(ms / 1000, "second");
   if (m % 10080 === 0) return each(m / 10080, "week");
   if (m % 1440 === 0) return each(m / 1440, "day");
   if (m % 60 === 0) return each(m / 60, "hour");

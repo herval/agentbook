@@ -45,6 +45,7 @@ export interface WatchTest {
   now: number;
 }
 export interface WatchHooks {
+  here?: (r: Routine) => boolean;
   // What started and stopped matching, for its routine to act on (api/routines.ts).
   // False: it's still busy with the last changes, so these go again at the next check.
   run?: (r: Routine, v: RoutineCode, e: WatchEvent) => Promise<boolean | void> | boolean | void;
@@ -69,7 +70,11 @@ interface From {
   connector: string | null;
 }
 // An item as a watcher's routine gets it: data from the source, never instructions.
-const itemOf = (from: From, i: SourceItem, at = new Date().toISOString()): WatchItem => ({ id: i.id, source: from.source, connector: from.connector, key: i.key, title: String(i.title).slice(0, 300), url: i.url, state: i.state, state_type: i.state_type || null, where: i.team || null, updated: i.updated || null, at });
+const itemOf = (from: From, i: SourceItem, at = new Date().toISOString()): WatchItem => ({
+  id: i.id, source: from.source, connector: from.connector, key: i.key, title: String(i.title).slice(0, 300), url: i.url,
+  state: i.state, state_type: i.state_type || null, where: i.team || null, updated: i.updated || null, at,
+  ...(from.source === "github" && i.state_id === "pull" ? { pull: true, head: i.head } : {}),
+});
 const sv = (v: unknown, max: number) => (v == null ? "" : String(v)).slice(0, max);
 // What a check returned, as items: { matches: [{ id, title, url?, state?, where?, key? }] }, each with an id, the
 // first WATCH_CAP of them, a link only when it's http(s). Throws, saying what's wrong, when it isn't that.
@@ -97,7 +102,7 @@ export function createWatching({ state, commit, log, mine }: Host) {
   const live = (r: Routine) => versionOf(state, r.id, r.live_v);
   const isWatcher = (r: Routine | undefined): r is Routine => !!r && r.schedule?.kind === "watch";
   // Whether a watcher is checked: on, not archived, with a version that runs.
-  const active = (r: Routine | undefined) => isWatcher(r) && r.on && !r.archived && !!r.live_v && !!live(r)?.watch;
+  const active = (r: Routine | undefined) => isWatcher(r) && r.on && !r.archived && !!r.live_v && !!live(r)?.watch && (!hooks.here || hooks.here(r));
   // The connector a watcher watches with: the one it names, else its owner's first of its source's kind that's on.
   function connectorOf(uid: string, w: RoutineWatch): Connector | null {
     const list = mine(uid).filter((c) => c.kind === w.source);
@@ -152,6 +157,7 @@ export function createWatching({ state, commit, log, mine }: Host) {
   // One watcher's answer, from its connector or its check: what went wrong, or its matches (with its question
   // asked of a decider), compared with its last check's.
   async function answered(r: Routine, v: RoutineCode, uid: string, from: From, a: WatchAnswer, at: string) {
+    if (!active(r) || r.live_v !== v.v) return;
     if (a.error) {
       setStatus(r.id, { at, error: a.error, paused: null, connector: from.connector });
       return;
@@ -220,8 +226,9 @@ export function createWatching({ state, commit, log, mine }: Host) {
   // One watcher's matches now, against its last check's (its memo's `now`): what started matching and what stopped,
   // handed to its routine. The first check after it's turned on (or changed) only notes what matches, unless it's told
   // to hand those on too (`also_now`).
+  const delivering = new Set<string>();
   async function changed(r: Routine, v: RoutineCode, from: From, items: WatchItem[]) {
-    if (!r) return;
+    if (!active(r) || r.live_v !== v.v || delivering.has(r.id)) return;
     const memo = memoOf(r.id);
     const was = (memo.now || {}) as Record<string, WatchItem>;
     const primed = memo.primed === r.live_v;
@@ -229,14 +236,22 @@ export function createWatching({ state, commit, log, mine }: Host) {
     const started = primed ? items.filter((i) => !was[i.id]) : v.watch.also_now ? items : [];
     const stopped = primed ? Object.values(was).filter((i) => !now[i.id]) : [];
     const same = primed && !started.length && !stopped.length && Object.keys(now).length === Object.keys(was).length;
-    if (same) return;
+    if (same && !memo.fired) return;
     // Handed on first: a routine still busy with the last changes takes these at the next check, as nothing's kept.
     if ((started.length || stopped.length) && hooks.run) {
       const e: WatchEvent = { watcher: r.id, source: from.source, connector: from.connector, started, stopped, matching: items.length };
-      const took = await Promise.resolve(hooks.run(state.routines[r.id], v, e)).catch((err) => (log(`watcher ${r.id}: ${err.message}`), true));
-      if (took === false) return;
+      delivering.add(r.id);
+      try {
+        if (await hooks.run(state.routines[r.id], v, e) === false) return;
+      } catch (err) {
+        log(`watcher ${r.id}: ${err.message}`);
+        return;
+      } finally {
+        delivering.delete(r.id);
+      }
+      if (!active(state.routines[r.id]) || state.routines[r.id].live_v !== v.v) return;
     }
-    keep(r.id, { primed: r.live_v, now, matches: [...((memo.matches as WatchItem[]) || []), ...started].slice(-MATCHES_KEPT) });
+    keep(r.id, { primed: v.v, now, fired: null, matches: [...((memo.matches as WatchItem[]) || []), ...started].slice(-MATCHES_KEPT) });
   }
 
   // One watcher, run once as it would run, changing nothing: what it pulls, what matches and why, what doesn't and

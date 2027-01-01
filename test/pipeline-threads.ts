@@ -112,10 +112,12 @@ function scenario(input = "The bakery on the corner\nIt opens at five.") {
     say({ t: "session.status", post, state: "working", turn: "start" });
   }
   const done = (post: string) => say({ t: "session.status", post, state: "idle", turn: "end" });
-  const step = (post: string, result: string, more: { edge?: number; status?: "done" | "failed"; files?: PipelineFile[] } = {}) => {
+  const step = async (post: string, result: string, more: { edge?: number; status?: "done" | "failed"; files?: PipelineFile[] } = {}) => {
     const { id, version, stage } = run();
-    const said = api.step(post, { run: id, version, stage, status: "done", result, ...more }).instruction;
+    const said = await api.step(post, { run: id, version, stage, status: "done", result, ...more }).instruction;
     done(post);
+    api.reap();
+    await new Promise<void>((resolve) => setImmediate(resolve));
     return said;
   };
   const own = () => state.sessions[args.id];
@@ -164,12 +166,12 @@ assert.ok(!JSON.stringify(m.own()).includes("SECRET ORDERS") && !JSON.stringify(
 console.log("PASS  a run is one thread, which carries its steps and says what it was started with");
 
 // Two steps of one worker are two threads.
-m.step("codex-1", "Five hundred words.", { files: [{ id: "f1", name: "draft.md", path: "/work/draft.md" }] });
+await m.step("codex-1", "Five hundred words.", { files: [{ id: "f1", name: "draft.md", path: "/work/draft.md" }] });
 assert.equal(m.started.length, 2);
 assert.deepEqual([m.started[1].agent, m.started[1].started_from, m.own().doing, m.own().busy], ["codex", m.args.id, "Pictures", true]);
 assert.ok(m.started[1].note.includes(JSON.stringify({ step: "Draft", result: "Five hundred words.", files: ["/work/draft.md"] })), "the next one hears where the files are");
 m.up("codex-2", m.started[1].lid);
-assert.match(m.step("codex-2", "An oven, loaves and a street.", { files: [{ id: "f2", name: "oven.png" }, { id: "f3", name: "street.png" }] }), /approves it on the run's own thread/);
+assert.match(await m.step("codex-2", "An oven, loaves and a street.", { files: [{ id: "f2", name: "oven.png" }, { id: "f3", name: "street.png" }] }), /approves it on the run's own thread/);
 assert.deepEqual(m.said().slice(1), [["agent", "Five hundred words."], ["agent", "An oven, loaves and a street."]]);
 const shown = conversationOf(m.state, m.args.id).at(-1);
 assert.deepEqual(shown.files.map((f) => f.id), ["f2-shown", "f3-shown"]);
@@ -194,7 +196,7 @@ sends("codex-1", "second", "draft.md");
 sends("codex-1", "both", "outline.md");
 sends("codex-1", "chart", "chart.png", { embedded: true });
 sends("codex-1", "theirs", "brief.pdf", { from: "human" });
-f.step("codex-1", "Five hundred words.", { files: [{ id: "named", name: "outline.md" }] });
+await f.step("codex-1", "Five hundred words.", { files: [{ id: "named", name: "outline.md" }] });
 assert.deepEqual(over(0), ["named", "second"], "the newest of a name, none twice, and none that's part of a card or someone else's");
 assert.deepEqual(conversationOf(f.state, f.args.id).at(-1).files.map((x) => x.id), ["named-shown", "second-shown"]);
 assert.ok(f.started[1].note.includes('"files":["outline.md","draft.md"]'), "the next step hears of both");
@@ -205,17 +207,17 @@ await f.act("stop");
 f.done("codex-2");
 await f.act("retry");
 f.up("codex-2");
-f.step("codex-2", "An oven.");
+await f.step("codex-2", "An oven.");
 assert.deepEqual([f.run().visits.map((v) => v.post), over(1), over(2)], [["codex-1", "codex-2", "codex-2"], undefined, ["oven"]]);
 sends("codex-1", "aside", "aside.md");
 await f.act("back", { to: "draft", answer: "Shorter" });
 f.up("codex-1");
 sends("codex-1", "third", "draft.md");
-f.step("codex-1", "Four hundred words.");
+await f.step("codex-1", "Four hundred words.");
 assert.deepEqual(over(3), ["third"]);
 f.up("codex-2");
 for (let n = 1; n <= 14; n++) sends("codex-2", `p${n}`, `page-${n}.png`);
-f.step("codex-2", "Fourteen pages.");
+await f.step("codex-2", "Fourteen pages.");
 assert.deepEqual(over(4), Array.from({ length: 12 }, (_, n) => `p${n + 3}`), "the newest twelve, in the order they were sent");
 console.log("PASS  a file a step's agent sends on its thread goes with the result, once");
 
@@ -226,10 +228,10 @@ assert.ok(m.sent[0].note.includes("An oven, loaves and a street.") && !m.sent[0]
 assert.deepEqual([m.own().state, m.own().busy, m.own().doing, m.asks()], ["working", true, "Draft", undefined]);
 assert.deepEqual(m.own().pipeline.visits[1].decisions.map(({ gate, by }) => [gate, by]), [["Use these", "owner"]]);
 m.up("codex-1");
-m.step("codex-1", "Four hundred words.");
+await m.step("codex-1", "Four hundred words.");
 assert.equal(m.sent[1].post, "codex-2");
 m.up("codex-2");
-m.step("codex-2", "The same three.");
+await m.step("codex-2", "The same three.");
 // Answered beside the row, with words: the question is over with too.
 await m.act("approve", { answer: "The first one on top", edge: 1 });
 const last = m.state.questions.at(-1);
@@ -240,7 +242,7 @@ assert.match(m.started[2].prompt, /Approved · Use these — The first one on to
 await m.api().answered(m.args.id, asked, "owner");
 assert.equal(m.run().stage, "send", "an answer to an earlier question says nothing now");
 m.up("claude-1", m.started[2].lid);
-m.step("claude-1", "Sent to the test list.");
+await m.step("claude-1", "Sent to the test list.");
 assert.deepEqual([m.asks().title, m.asks().detail, m.asks().kind, m.asks().options.map((o) => o.label)], ["Publish", "Send to 4,210 readers?\nThe test list has the issue already.", "approve", ["Approve", "Send back to Send"]]);
 assert.equal(m.seen().finished, undefined);
 await m.answer("Approve");
@@ -253,7 +255,7 @@ console.log("PASS  a step that comes round again goes on in its thread, and a ye
 const bad = scenario();
 await bad.api().command(bad.args, "owner");
 bad.up("codex-1", bad.started[0].lid);
-bad.step("codex-1", "No network here. ".repeat(60).trim(), { status: "failed" });
+await bad.step("codex-1", "No network here. ".repeat(60).trim(), { status: "failed" });
 assert.deepEqual([bad.seen().effective, bad.seen().asking.line, bad.own().failed.error], ["needs", "Draft: No network here.", "pipeline"]);
 assert.equal(bad.said().at(-1)[1].length, 1019, "all of what the agent said of it");
 assert.match(bad.own().pipeline.visits[0].error, /^No network here\. .{180,}…$/, "where there's room for a line, a cut one says so");
@@ -262,9 +264,9 @@ await bad.act("retry", { answer: " The menu is in the window. " });
 assert.deepEqual([bad.own().failed, bad.own().busy, bad.sent[0].post, bad.sent[0].text], [null, true, "codex-1", "Retry Draft\n\nThe menu is in the window."]);
 assert.deepEqual(bad.said().at(-1), ["human", "The menu is in the window."], "what its person answered is on the run too");
 bad.up("codex-1");
-bad.step("codex-1", "Five hundred words.");
+await bad.step("codex-1", "Five hundred words.");
 bad.up("codex-2", bad.started[1].lid);
-bad.step("codex-2", "Three.");
+await bad.step("codex-2", "Three.");
 bad.state.agents.claude.hidden = true;
 await bad.answer("They fit");
 assert.deepEqual([bad.run().status, bad.run().visits.at(-1).stage, bad.run().visits[2].decisions.length], ["failed", "send", 1]);
@@ -318,9 +320,9 @@ await halt.api().stopped(halt.args.id);
 const away = scenario();
 await away.api().command(away.args, "owner");
 away.up("codex-1", away.started[0].lid);
-away.step("codex-1", "Five hundred words.");
+await away.step("codex-1", "Five hundred words.");
 away.up("codex-2", away.started[1].lid);
-away.step("codex-2", "Three.");
+await away.step("codex-2", "Three.");
 // Archived: the server closes what it asks, then stops it.
 away.say({ t: "question.answer", qid: away.asks().id, value: null, by: "archived" });
 await away.api().stopped(away.args.id);
@@ -341,9 +343,9 @@ await on.act("retry");
 assert.deepEqual([on.sent[0].post, on.sent[0].text, on.started.length, on.run().status, on.own().doing], ["codex-1", "Go on with Draft", 1, "running", "Draft"]);
 assert.ok(on.sent[0].note.includes(`"version":${on.run().version}`));
 on.up("codex-1");
-on.step("codex-1", "Five hundred words.");
+await on.step("codex-1", "Five hundred words.");
 on.up("codex-2", on.started[1].lid);
-on.step("codex-2", "Three.");
+await on.step("codex-2", "Three.");
 await on.act("stop");
 assert.deepEqual([on.run().status, on.asks(), on.own().pipeline.visits.at(-1).finished], ["stopped", undefined, undefined]);
 await on.act("retry");
@@ -354,7 +356,7 @@ console.log("PASS  Stop keeps the run's place, and Go on takes it up from there"
 await on.answer("Send back to Pictures");
 assert.deepEqual([on.sent[1].post, on.sent[1].text], ["codex-2", "Sent back to Pictures at Use these"]);
 on.up("codex-2");
-on.step("codex-2", "Three more.");
+await on.step("codex-2", "Three more.");
 await assert.rejects(on.act("back", { to: "send" }), /ran already/);
 await on.act("back", { to: "draft", answer: "The oven is from 1974." });
 assert.deepEqual([on.state.questions.at(-1).value, on.state.questions.at(-1).by], ["Send back to Draft", "human"]);
@@ -363,10 +365,10 @@ assert.deepEqual(on.said().at(-1), ["human", "The oven is from 1974."]);
 assert.deepEqual(on.own().pipeline.visits.map((v) => [v.stage, v.decisions[0]?.to]), [["draft", undefined], ["draft", undefined], ["pictures", "pictures"], ["pictures", "draft"], ["draft", undefined]]);
 assert.deepEqual([on.own().pipeline.visits[3].edge, !!on.own().pipeline.visits[3].finished], [undefined, true]);
 on.up("codex-1");
-on.step("codex-1", "Six hundred words.");
+await on.step("codex-1", "Six hundred words.");
 assert.ok(!on.sent[3].note.includes("Three more.") && on.sent[3].note.includes("Six hundred words."));
 on.up("codex-2");
-on.step("codex-2", "Three, with the oven lit.");
+await on.step("codex-2", "Three, with the oven lit.");
 await on.act("approve", { edge: 1 });
 const heard = on.started[2].note.split("\n").filter((x: string) => x.startsWith("{")).map((x: string) => JSON.parse(x));
 assert.deepEqual(heard.filter((x) => x.sent_back).map((x) => [x.result, x.sent_back]), [["Three more.", { to: "Draft", answer: "The oven is from 1974." }], ["Three.", { to: "Pictures" }]], "a new thread hears what was sent back, and why");
@@ -385,11 +387,11 @@ await assert.rejects(change("pictures", { agent: "claude", mode: "anything" }), 
 await change("pictures", { agent: "claude", model: "opus", effort: "high", mode: "full" });
 assert.equal(other.run().version, version, "a step at work reports as it was told");
 assert.deepEqual(other.own().pipeline.stages.map((s) => [s.agent, s.model, s.effort, s.mode]), [["codex", undefined, undefined, "auto"], ["claude", "opus", "high", "full"], ["claude", undefined, undefined, "plan"]]);
-other.step("codex-1", "Five hundred words.");
+await other.step("codex-1", "Five hundred words.");
 const { agent, model, effort, mode, locked } = other.started[1];
 assert.deepEqual([agent, model, effort, mode, locked], ["claude", "opus", "high", "full", true]);
 other.up("claude-1", other.started[1].lid);
-other.step("claude-1", "Out of usage until 21:00.", { status: "failed" });
+await other.step("claude-1", "Out of usage until 21:00.", { status: "failed" });
 await change("pictures", { agent: "codex", mode: "plan" });
 assert.deepEqual([other.own().pipeline.stages[1].agent, other.own().pipeline.visits.at(-1).agent, other.run().status], ["codex", "claude", "failed"]);
 await other.act("retry", { agent: "codex", answer: "Two are enough." });
@@ -398,13 +400,13 @@ assert.ok(other.started[2].note.includes(JSON.stringify({ step: "Pictures", fail
 assert.match(other.started[2].prompt, /^Run .* · Pictures\n\nThe bakery on the corner\n[^]*\n\nRetry · Two are enough\.$/);
 assert.match(other.started[2].note, /^Above, after the first line, is the run's input, as the person typed it, and then what they answered since\.\n/);
 other.up("codex-2", other.started[2].lid);
-assert.match(other.step("codex-2", "Three."), /Recorded/);
+assert.match(await other.step("codex-2", "Three."), /Recorded/);
 // The same as its pipeline has it: nothing to keep, and the thread it had before goes on.
 await other.answer("The text has to change");
 other.up("codex-1");
-other.step("codex-1", "Four hundred words.");
+await other.step("codex-1", "Four hundred words.");
 other.up("codex-2");
-other.step("codex-2", "Nothing here.", { status: "failed" });
+await other.step("codex-2", "Nothing here.", { status: "failed" });
 await change("pictures", { agent: "claude", model: "opus", effort: "high", mode: "full" });
 await other.act("retry", { agent: "claude" });
 assert.deepEqual([other.sent.at(-1).post, other.sent.at(-1).text], ["claude-1", "Retry Pictures"]);
@@ -415,15 +417,15 @@ console.log("PASS  a step takes another agent, model, effort or access for one r
 const full = scenario();
 await full.api().command(full.args, "owner");
 full.up("codex-1", full.started[0].lid);
-full.step("codex-1", "Draft 1.");
+await full.step("codex-1", "Draft 1.");
 full.up("codex-2", full.started[1].lid);
-full.step("codex-2", "Pictures 1.");
+await full.step("codex-2", "Pictures 1.");
 for (let i = 2; i <= 12; i++) {
   await full.answer("The text has to change");
   full.up("codex-1");
-  full.step("codex-1", `Draft ${i}.`);
+  await full.step("codex-1", `Draft ${i}.`);
   full.up("codex-2");
-  full.step("codex-2", `Pictures ${i}.`);
+  await full.step("codex-2", `Pictures ${i}.`);
 }
 assert.deepEqual([full.run().visits.length, full.asks().options.map((o) => o.label)], [24, ["They fit", "The text has to change", "Stop the run"]]);
 await assert.rejects(full.act("back", { to: "draft" }), /limit of 24 steps/);
@@ -442,12 +444,12 @@ const changes: Record<string, (x: ReturnType<typeof scenario>) => unknown> = {
   "a step hands over what needs an OK": (x) => x.api().step("codex-2", { run: x.args.id, version: x.run().version, stage: "pictures", status: "done", result: "Three." }),
   "a step fails": (x) => x.api().step("codex-2", { run: x.args.id, version: x.run().version, stage: "pictures", status: "failed", result: "No oven." }),
   "it's stopped at work": (x) => x.api().stopped(x.args.id),
-  "it's stopped at an approval": async (x) => { x.step("codex-2", "Three."); await x.api().stopped(x.args.id); },
+  "it's stopped at an approval": async (x) => { await x.step("codex-2", "Three."); await x.api().stopped(x.args.id); },
   "it ends": async (x) => {
-    x.step("codex-2", "Three.");
+    await x.step("codex-2", "Three.");
     await x.act("approve", { edge: 1 });
     x.up("claude-1", x.started[2].lid);
-    x.step("claude-1", "Sent.");
+    await x.step("claude-1", "Sent.");
     await x.act("approve");
   },
 };
@@ -456,7 +458,7 @@ for (const [what, go] of Object.entries(changes)) {
     const x = scenario();
     await x.api().command(x.args, "owner");
     x.up("codex-1", x.started[0].lid);
-    x.step("codex-1", "Five hundred words.");
+    await x.step("codex-1", "Five hundred words.");
     x.up("codex-2", x.started[1].lid);
     x.sweep();
     return x;
@@ -480,11 +482,11 @@ for (const [what, go] of Object.entries(changes)) {
 const cut = scenario();
 await cut.api().command(cut.args, "owner");
 cut.up("codex-1", cut.started[0].lid);
-cut.step("codex-1", "Five hundred words.");
+await cut.step("codex-1", "Five hundred words.");
 cut.up("codex-2", cut.started[1].lid);
 cut.sweep();
 const kept = structuredClone(cut.state);
-cut.step("codex-2", "Three.");
+await cut.step("codex-2", "Three.");
 for (const k of ["sessions", "messages", "questions", "files", "outbox"] as const) (cut.state as any)[k] = kept[k];
 assert.deepEqual([cut.run().status, cut.own().pipeline.status, cut.asks()], ["waiting", "running", undefined]);
 cut.restart();

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A routine that goes on in one thread, and what its runs post on the feed (ab_feed_post), in Chrome: the thread's card
-// and each post have Unwatch routine, as a run that's a thread of its own does (test/routine-feed-ui.ts). Pressed on any,
+// and each post have Hide flow posts, as a run that's a thread of its own does (test/routine-feed-ui.ts). Pressed on any,
 // they all leave the feed. The thread is back once you write in it, until the routine's next run; a post shows while it
 // asks something, and once you picked or wrote under it; and what the agent posts for you there is no run's.
 // Run: node test/routine-thread-ui.ts
@@ -21,7 +21,7 @@ try {
     await tab.go(hash);
   };
   const button = (words: string) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
-  const box = `document.querySelector('.rtf-form input[name="feed"]')`;
+  const box = `document.querySelector('.flow-edit input[name="feed"]')`;
   const watch = (id: string) => `document.querySelector('[data-watch-routine="${id}"]')`;
   const labels = (id: string) => `[...(${watch(id)}?.closest(".post-acts").querySelectorAll("button, a") || [])].map((x) => x.textContent.trim()).join()`;
   // How many lines the row of its buttons has, and one more when a button's words break.
@@ -57,7 +57,7 @@ try {
   for (const [tab, name] of [[wide, "wide"], [phone, "phone"]] as const) {
     await open(tab, "#/");
     for (const id of [ON, P1]) {
-      const is = await until(() => tab.js(`${watch(id)}?.textContent.trim() === "Unwatch routine" && !!${watch(id)}.closest("article, [data-thread]").querySelector('.post-head a[href="#/routines/${goes.id}"]')`));
+      const is = await until(() => tab.js(`${watch(id)}?.textContent.trim() === "Hide flow posts" && !!${watch(id)}.closest("article, [data-thread]").querySelector('.post-head a[href="#/routines/${goes.id}"]')`));
       check(is, `${name}: ${id === ON ? "the thread's card" : "the post's"} has the button, and the routine's name`, String(await tab.js(`${watch(id)}?.closest("article, [data-thread]")?.innerText.slice(0, 400)`)));
       await tab.js(`${watch(id)}?.scrollIntoView({ block: "center" })`);
       await sleep(200);
@@ -65,7 +65,7 @@ try {
       await tab.shot(`goes-on-${id === ON ? "thread" : "post"}-${name}`);
     }
   }
-  check((await phone.js(labels(P1))) === "Unwatch routine,Archive", "a post's buttons are that and Archive", String(await phone.js(labels(P1))));
+  check((await phone.js(labels(P1))) === "Hide flow posts,Archive", "a post's buttons are that and Archive", String(await phone.js(labels(P1))));
   await phone.js(`${watch(P1)}.click()`);
   check((await until(() => phone.js(`!${watch(P1)} && !${watch(ON)}`))) && (await goneFrom(`fpost:${P1}`)) && !(await inFeed(`thread:${ON}`)), "pressed on the post, the post and the thread leave the feed");
   check(/Team numbers is off the feed\./.test(String(await phone.js(`[...document.querySelectorAll("[role=status], .toast")].map((x) => x.innerText).join(" ")`))), "and the toast names the routine");
@@ -100,7 +100,7 @@ try {
 
   // Watched again, from the thread's page; and paused, there's nothing to watch once you wrote there.
   await open(phone, `#/threads/${enc(ON)}`);
-  check(await until(() => phone.js(`${watch(ON)}?.textContent.trim() === "Watch routine"`)), "the thread's page has Watch routine");
+  check(await until(() => phone.js(`${watch(ON)}?.textContent.trim() === "Show flow posts"`)), "the thread's page has Show flow posts");
   await phone.shot("goes-on-page-phone");
   await phone.js(`${watch(ON)}.click()`);
   check((await there(`fpost:${P1}`)) && (await there(`thread:${ON}`)), "which puts them all back");
@@ -109,14 +109,13 @@ try {
 
   // Its form has the switch too.
   await open(wide, `#/routines/${goes.id}`);
-  await until(() => wide.js(`!!${button("Change")}`));
-  await wide.js(`${button("Change")}.click()`);
-  check(await until(() => wide.js(`document.querySelector('.rtf-form select[name="into"]')?.value === "${ON}" && ${box}?.checked === true`)), "the form of a routine that continues a thread has the switch", String(await wide.js(`document.querySelector(".rtf-form")?.innerText`)));
+  check(await until(() => wide.click('a[href$="?view=edit"]')), "Open the flow editor");
+  check(await until(() => wide.js(`document.querySelector('.flow-edit select[name="into"]')?.value === "${ON}" && ${box}?.checked === true`)), "the form of a routine that continues a thread has the switch", String(await wide.js(`document.querySelector(".flow-edit")?.innerText`)));
   await wide.js(`${box}.closest("label").click()`);
   await until(() => wide.js(`${box}?.checked === false`));
   await sleep(200);
   await wide.shot("goes-on-form");
-  await wide.js(`document.querySelector(".rtf-form .rtf-foot .btn--dark")?.click()`);
+  await wide.js(`document.querySelector(".flow-edit .pw-ehead .btn--dark")?.click()`);
   check(await until(async () => (await get(`/api/routines/${goes.id}`)).feed === false && (await get(`/api/routines/${goes.id}`)).thread === ON), "and saves it");
   check(!t.errors.length, "no errors on the page", t.errors.join("\n"));
 } catch (e) {

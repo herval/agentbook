@@ -52,11 +52,11 @@ import type { AgentOn, HasAgents } from "../plugin/shared/agents-on.ts";
 import { toldOf } from "../plugin/shared/days.ts";
 import { mergeMarks } from "../plugin/shared/marks.ts";
 import { putNote } from "../plugin/shared/notes-hubs.ts";
-import { mergeRoutineOk, routineCodeGains } from "../plugin/shared/routines.ts";
+import { mergeRoutineOk, routineCodeGains, takesFlowCopy } from "../plugin/shared/routines.ts";
 import type { SavedPipeline } from "../plugin/shared/saved-pipelines.ts";
 import type { Note, NoteVersion, RoutineCode, RoutineOk, Talk, Task, ThreadMark } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
-import { agentHere, agentRefOf, awayAgent, idHere, isAway, ownMachine, recordMachine, type Ref } from "./core/machines.ts";
+import { agentHere, agentRefOf, awayAgent, firesHere, idHere, isAway, ownMachine, recordMachine, type Ref } from "./core/machines.ts";
 
 export const RECORDS_PATH = "/api/cli/mesh/records";
 const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests", "thread_marks", "feed_posts", "feed_sources", "pipelines"];
@@ -65,8 +65,8 @@ const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "w
 // they were, another machine's "claude" as its own, so it's sent every record again and puts them right). One that
 // doesn't say has older code, from before workspaces traveled.
 // `agents_on`: the agents on a page, a doc, a group or a task (plugin/shared/agents-on.ts).
-type Takes = RecordKind | "group_posts" | "refs_all" | "agents_on";
-const TAKES: Takes[] = [...KINDS, "group_posts", "refs_all", "agents_on"];
+type Takes = RecordKind | "group_posts" | "refs_all" | "agents_on" | "flows";
+const TAKES: Takes[] = [...KINDS, "group_posts", "refs_all", "agents_on", "flows"];
 const BEFORE: Takes[] = ["pages", "notes", "routines", "groups", "tasks"];
 const kindsSaid = (x: unknown): Takes[] => (Array.isArray(x) ? TAKES.filter((k) => x.includes(k)) : BEFORE);
 // The ones deleted for good rather than archived: the op that deletes one, and its field for the record's id.
@@ -290,7 +290,7 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
   function due(row: PeerRow): { upTo: number; hub: boolean; items: Travelling[] } {
     const c = sent[row.name];
     const from = c?.seq ?? null;
-    const full = from == null || store.pruned() > from || (isHub(row.machine) && !c.hub);
+    const full = from == null || from < 0 || store.pruned() > from || (isHub(row.machine) && !c.hub);
     const ids = new Map<string, [RecordKind, string]>();
     const gone: Travelling[] = [];
     let upTo = state.seq;
@@ -314,6 +314,8 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
     const items: Travelling[] = [];
     for (const [kind, id] of ids.values()) {
       const r = recordsOf(kind)[id];
+      if (kind === "routines" && state.routines[id]?.generation && (!c?.kinds?.includes("flows") || !firesHere(state.routines[id]))) continue;
+      if (kind === "pipelines" && state.pipelines[id]?.generation && (!c?.kinds?.includes("flows") || !firesHere(state.pipelines[id]))) continue;
       if (r && wants(row, r)) items.push(travelling(kind, id));
     }
     return { upTo, hub: isHub(row.machine), items: [...items.filter(Boolean), ...gone] };
@@ -328,7 +330,9 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
     try {
       const { upTo, hub, items } = due(row);
       let said: unknown = sent[row.name]?.kinds;
-      for (let i = 0; i < items.length; i += BATCH) {
+      // Learn about an upgrade even with no other records queued.
+      const probe = !sent[row.name]?.kinds?.includes("flows");
+      for (let i = 0; i < items.length || i === 0 && probe; i += BATCH) {
         const r = await fetch(row, RECORDS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ records: items.slice(i, i + BATCH), kinds: TAKES }), signal: AbortSignal.timeout(30e3) });
         if (r.status === 409) throw new Error("its machine keeps no list of hubs you signed yet");
         if (!r.ok) throw new Error(`its page answered ${r.status}`);
@@ -336,7 +340,11 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
       }
       if (items.length) log(`records: sent ${items.length} to ${row.name}'s page`);
       const was = sent[row.name];
-      if (!heard(row.name, said) && (was?.seq !== upTo || was?.hub !== hub || !was.kinds)) {
+      if (!was && kindsSaid(said).includes("flows") && [...Object.values(state.routines), ...Object.values(state.pipelines)].some((r) => r.generation)) {
+        sent[row.name] = { seq: -1, hub, kinds: kindsSaid(said) };
+        keep();
+        soon();
+      } else if (!heard(row.name, said) && (was?.seq !== upTo || was?.hub !== hub || !was.kinds)) {
         sent[row.name] = { seq: upTo, hub, kinds: kindsSaid(said) };
         keep();
       }
@@ -383,6 +391,10 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
         for (let i = 2; recs[id] && recordMachine(recs[id]) !== m; i++) id = `${t.id}-${m.slice(0, 6)}-${i}`;
       }
       const mine = recs[id];
+      const local = t.kind === "routines" ? state.routines[id] : t.kind === "pipelines" ? state.pipelines[id] : undefined;
+      const flow = t.kind === "routines" || t.kind === "pipelines" ? takesFlowCopy(local, t.record, from.machine) : undefined;
+      if (flow === false || flow && (!kindsSaid(from.kinds).includes("flows") || from.machine === self ||
+        mine && firesHere(local))) continue;
       if (t.gone) {
         if (REMOVED[t.kind] && mine && recordMachine(mine) === m && String(mine.changed || "") <= String(t.record.changed || "")) {
           commit(t.kind === "tasks" ? { t: "task.remove", tid: id, forget: true, machine: m } : t.kind === "pipelines" ? { t: "pipeline.remove", pid: id, machine: m } : { t: "workspace.remove", wid: id, machine: m });
@@ -457,7 +469,7 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
         }
         continue;
       }
-      const newer = !mine || String(record.changed || "") > String(mine.changed || "");
+      const newer = flow || !mine || String(record.changed || "") > String(mine.changed || "");
       // Who was told a task's day is here: of either copy, for the one that stands (plugin/shared/days.ts).
       const task = t.kind === "tasks" && mine ? [record, mine].map((x) => x as unknown as Task) : null;
       const told = task && (newer ? toldOf(task[0], task[1]) : toldOf(task[1], task[0]));
@@ -475,7 +487,7 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
       const adds = Object.keys(knows).length ? ({ ...mine, ...knows } as Rec & Obj) : null;
       // Its rows this page lacks, and from the page of the machine it belongs to, the ones it has that aren't the same
       // (other ids: taken before they went with refs), which take their place (`exact`).
-      const exact = from.machine === m && m !== self;
+      const exact = flow || from.machine === m && m !== self;
       const rows: Travelling["rows"] = {};
       for (const [part, field] of RECORD_ROWS[t.kind]) {
         const have = new Map(((state[part] || []) as unknown as Record<string, unknown>[]).map((r) => [String(r.id), r]));
@@ -518,11 +530,14 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
   // cursor didn't cover gets every record again, soon. -> whether it starts over.
   function heard(name: string, said: unknown): boolean {
     const c = sent[name];
-    if (!c || !kindsSaid(said).some((k) => !(c.kinds ?? BEFORE).includes(k))) return false;
-    delete sent[name];
+    if (!c) return false;
+    const kinds = kindsSaid(said);
+    const gains = kinds.some((k) => !(c.kinds ?? BEFORE).includes(k));
+    if (!gains && !(c.kinds ?? BEFORE).some((k) => !kinds.includes(k))) return false;
+    sent[name] = { ...c, kinds, ...(gains ? { seq: -1 } : {}) };
     keep();
-    soon();
-    return true;
+    if (gains) soon();
+    return gains;
   }
   // A page unlinked: it starts over, if it's linked again (every record it should have).
   function forget(name: string) {
@@ -533,5 +548,6 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
   // Whether every other hub's page keeps the agents on things (core/may.ts holds agents to those lists only then: one
   // with older code would leave out what it put on one).
   const agentsKept = () => pages().every((row) => !isHub(row.machine) || !!sent[row.name]?.kinds?.includes("agents_on"));
-  return { take, heard, forget, soon, sendTo, due, agentsKept, kinds: TAKES };
+  const flowsBlocked = () => listed() ? pages().find((row) => isHub(row.machine) && !sent[row.name]?.kinds?.includes("flows"))?.name || null : null;
+  return { take, heard, forget, soon, sendTo, due, agentsKept, flowsBlocked, kinds: TAKES };
 }

@@ -173,17 +173,19 @@ export function apply(ctx, config = {}) {
   let stopped = false;
   let modelsRevision = 0;
   let modelsRetry = null;
+  let modelsRefresh = null;
   let keptModels = null;
 
   // dsh's services, once it has them: its agents, its questions, and in its web and desktop apps the session
   // controller their pages use. A plugin only gets one it asks for (ctx.inject).
-  const svc = { agents: null, controller: null, questions: null, workspaces: null, presets: null, plan: null, sessions: null };
+  const svc = { agents: null, controller: null, models: null, questions: null, workspaces: null, presets: null, plan: null, sessions: null };
   const need = (names, key) => {
     if (typeof ctx.inject !== "function") return;
     try {
       ctx.inject(names, (c) => {
         svc[key] = c;
         if ((key === "controller" || key === "presets") && open) hello(); // it can start sessions, or set modes, now
+        if (key === "models" && open) tellModels();
         c.effect?.(() => () => {
           if (svc[key] === c) svc[key] = null;
         });
@@ -194,6 +196,7 @@ export function apply(ctx, config = {}) {
   };
   need(["agents"], "agents");
   need(["sessionController"], "controller");
+  need(["modelController"], "models");
   need(["userQuestions"], "questions");
   need(["workspaceRegistry"], "workspaces");
   need(["permissionPresets"], "presets");
@@ -229,7 +232,7 @@ export function apply(ctx, config = {}) {
   function hello() {
     const can = [...(controller() ? ["create", "model"] : []), "context", "adopt", ...(svc.presets ? ["mode"] : [])];
     send({ t: "hello", plugin: VERSION, profile, pid: process.pid, home: process.env.DSH_HOME || null, node: process.version, can, ...(own ? { own } : {}) });
-    if (keptModels && keptModels.from === svc.controller) send(keptModels.message);
+    if (keptModels && keptModels.from === svc.controller && keptModels.models === svc.models) send(keptModels.message);
     tellModels();
   }
   // A session agentbook hasn't heard of on this connection: what its header says.
@@ -315,6 +318,7 @@ export function apply(ctx, config = {}) {
       ws = null;
       open = false;
       clearTimeout(modelsRetry);
+      clearTimeout(modelsRefresh);
       // What only agentbook could answer (dsh has no prompt of its own for it) ends as it would without agentbook.
       for (const a of [...asks.values()]) if (a.alone) a.drop();
       if (!stopped && retries < RETRY_MS.length) setTimeout(connect, RETRY_MS[retries++]).unref?.();
@@ -383,12 +387,17 @@ export function apply(ctx, config = {}) {
     const commands = controller();
     if (typeof commands?.create !== "function") throw new Error("This dsh has no app to start a session in.");
     if (!cwd) throw new Error("No folder to start it in.");
-    let workspace = null;
+    let workspaceId;
     try {
-      workspace = await svc.workspaces?.workspaceRegistry?.resolveByPath?.(cwd);
+      const registry = svc.workspaces?.workspaceRegistry;
+      const real = await fs.promises.realpath(cwd);
+      const workspace = await registry?.resolveByPath?.(cwd) || (real !== cwd && await registry?.resolveByPath?.(real));
+      // Newer dsh keeps the directory on the default environment. A different
+      // checkout, including a flow's worktree, must keep the exact requested cwd.
+      const root = workspace?.path || (workspace?.defaultEnvironmentId && await registry.environments?.mainDirectory?.(workspace.defaultEnvironmentId));
+      if (workspace?.id && root && await fs.promises.realpath(String(root)) === real) workspaceId = workspace.id;
     } catch {}
-    const same = workspace?.id && workspace.path && path.resolve(String(workspace.path)) === path.resolve(cwd);
-    const r = await commands.create(same ? { workspaceId: workspace.id } : { cwd });
+    const r = await commands.create(workspaceId ? { workspaceId } : { cwd });
     if (!r?.sessionId) throw new Error("dsh didn't say which session it made.");
     return { id: String(r.sessionId) };
   }
@@ -402,6 +411,7 @@ export function apply(ctx, config = {}) {
     if (typeof commands?.selectModel !== "function") throw new Error("This dsh has no app to pick a model in.");
     const r = await commands.selectModel({ sessionId: id, provider: model.slice(0, at), model: model.slice(at + 1), ...(effort ? { reasoningEffort: effort } : {}) });
     tellModels();
+    if (r?.selected) refreshModels();
     return r?.selected ? { model: `${r.selected.provider}/${r.selected.model}`, effort: r.selected.reasoningEffort || null } : undefined;
   }
 
@@ -427,24 +437,37 @@ export function apply(ctx, config = {}) {
     return { preset: presets.current(session), plan: mode === "plan" };
   }
 
+  // selectModel returns before dsh saves the default. Read the catalog again
+  // after the save, also coalescing bursts of provider changes.
+  function refreshModels() {
+    if (!open || stopped || !svc.controller) return;
+    clearTimeout(modelsRefresh);
+    modelsRefresh = setTimeout(tellModels, 2000);
+    modelsRefresh.unref?.();
+  }
+  ctx.on("llm/adapters-updated", refreshModels);
+  ctx.on("llm/models-updated", refreshModels);
+
   // The models dsh's app can run (the providers it has keys for), and its default, as agentbook's pickers list them.
   // Whether a list is still this app's goes by the controller dsh injected (svc.controller), never its
   // sessionController: dsh 0.2.1 hands out a new one each time it's read, so that one never matched and every list
   // was dropped.
   async function tellModels() {
     const from = svc.controller;
+    const models = svc.models;
     const source = from?.sessionController;
-    if (!open || !source?.modelCatalog) return;
+    if (!open || !source || (!source.modelCatalog && !models?.modelController?.catalog)) return;
     clearTimeout(modelsRetry);
     const revision = ++modelsRevision;
     const socket = ws;
-    const current = () => !stopped && open && ws === socket && revision === modelsRevision && from === svc.controller;
+    const current = () => !stopped && open && ws === socket && revision === modelsRevision && from === svc.controller && models === svc.models;
     let timer;
     try {
       // A provider can hang inside dsh's catalog. Release discovery so it can retry without clearing the picker.
       const deadline = new Promise((_, reject) => timer = setTimeout(() => reject(new Error("model catalog timed out")), MODELS_MS));
       timer.unref?.();
-      const catalog = await Promise.race([source.modelCatalog(), deadline]);
+      const reading = source.modelCatalog ? source.modelCatalog() : models.modelController.catalog();
+      const catalog = await Promise.race([reading, deadline]);
       if (!current()) return;
       if (!Array.isArray(catalog?.groups)) throw new Error("model catalog is not ready");
       const routable = new Set(catalog.routableProviders || catalog.groups.map((g) => g.id));
@@ -454,7 +477,7 @@ export function apply(ctx, config = {}) {
           for (const m of g.models || []) list.push({ id: `${g.id}/${m.id}`, name: str(m.name || m.id, 200), efforts: (m.reasoning?.efforts || []).map((e) => str(e.id, 100)).filter(Boolean), effort: str(m.reasoning?.defaultEffort, 100) });
       const d = catalog.default;
       const message = { t: "models", list: list.slice(0, 200), default: d?.provider && d?.model ? `${d.provider}/${d.model}` : null, effort: str(d?.reasoningEffort, 100) };
-      keptModels = { from, message };
+      keptModels = { from, models, message };
       send(message);
     } catch (e) {
       if (!current()) return;
@@ -647,6 +670,7 @@ export function apply(ctx, config = {}) {
     stopped = true;
     open = false;
     clearTimeout(modelsRetry);
+    clearTimeout(modelsRefresh);
     try {
       ws?.close();
     } catch {}

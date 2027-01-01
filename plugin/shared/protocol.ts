@@ -519,9 +519,13 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // `to` run on `how` from now on, in that run alone.
   "post.pipeline": { steer: true, now: true, expires: 120e3, fields: {
     root: S(2000), workspace: ID, "pipeline?": ID, "v?": N, "definition?": OBJ(PIPELINE_BYTES), "on?": ARR(S(200), 40), "path?": S(1200), "revision?": S(64), agent: ID, "agents?": { type: "object", values: ID, bytes: 8 * 1024 }, "picks?": { type: "object", values: ID, bytes: 16 * 1024 }, id: ID, version: N,
-    action: { type: "string", enum: ["run", "retry", "approve", "reject", "back", "change", "stop", "schedule", "ask"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    action: { type: "string", enum: ["run", "retry", "approve", "reject", "back", "change", "stop", "schedule", "ask", "discard"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    "trees?": ARR({ type: "object", fields: { id: ID, branch: S(200), snapshot: S(80) } }, 50),
+    "resolution?": { type: "object", fields: { base: S(80), digest: S(80) } },
     "to?": S(200), "how?": { type: "object", fields: { agent: ID, "model?": S(80), "effort?": S(20), mode: S(10) } }, "accept?": B,
-    "draft?": OBJ(DRAFT_BYTES), "after?": ID, "zone?": S(80),
+    "draft?": OBJ(DRAFT_BYTES), "after?": ID, "zone?": S(80), "flows?": B,
+    "claim?": { type: "object", fields: { rid: ID, generation: N, machine: ID, cause: { type: "string", enum: ["manual", "schedule", "watch", "stage"] }, "at?": S(50), "head?": S(64), "repo?": S(200) } },
+    "ok?": OK,
   } },
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(MESSAGE_MAX), "own?": S(MESSAGE_MAX), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "admin?": B, "goal?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },
   // `queue`: while its turn runs, it waits for the turn to end.
@@ -585,7 +589,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // `visibility`: an older hub's, for nothing now.
   "cloud.pull": { steer: true, expires: 600e3, fields: { ref: S(1000), "root?": S(2000), "visibility?": S(20), "lid?": ID } },
   "routine.do": { steer: true, expires: 600e3, fields: { agent: ID, job: S(500), action: { type: "string", enum: ["run", "pause", "resume", "stop"] } } },
-  "page_routine.run": { steer: true, expires: 600e3, fields: { rid: S(100), "page?": { type: "string", max: 120, nullable: true }, code: S(110 * 1024), reach: OBJ(16 * 1024), keeps: ARR(S(60), 60), "memo?": OBJ(70 * 1024), "last?": { type: "object", bytes: 1024, nullable: true }, "timeout?": N, widgets: OBJ(4 * 1024 * 1024), "root?": S(2000), "filters?": OBJ(4096), "ranges?": OBJ(4096), "params?": OBJ(8192), "live?": B, "event?": OBJ(256 * 1024), "check?": B, "ok?": OK } },
+  "page_routine.run": { steer: true, expires: 600e3, fields: { rid: S(100), "page?": { type: "string", max: 120, nullable: true }, code: S(110 * 1024), reach: OBJ(16 * 1024), keeps: ARR(S(60), 60), "memo?": OBJ(70 * 1024), "last?": { type: "object", bytes: 1024, nullable: true }, "timeout?": N, widgets: OBJ(4 * 1024 * 1024), "root?": S(2000), "worktree?": B, "visit?": ID, "filters?": OBJ(4096), "ranges?": OBJ(4096), "params?": OBJ(8192), "live?": B, "event?": OBJ(256 * 1024), "check?": B, "ok?": OK } },
   "wip.clean": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300) } },
   "wip.discard": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300), "sha?": S(64) } },
   // A workspace its person deleted: no schedule turned on in it starts anything any more.
@@ -712,8 +716,11 @@ export const COMMANDS: Record<string, CommandSpec> = {
 export const READS: Record<string, CommandSpec> = {
   "read.folders": { keep: "last", owner: true, fields: { "path?": S(2000) } },
   "read.pipelines": { owner: true, fields: { root: S(2000), workspace: ID,
-    view: { type: "string", enum: ["catalog", "definition", "runs", "run", "ask"] }, "path?": S(1200), "revision?": S(64), "id?": ID, "before?": S(110),
-    "filter?": { type: "string", enum: ["running", "waiting", "succeeded", "failed", "rejected", "stopped"] },
+    view: { type: "string", enum: ["catalog", "definition", "runs", "run", "ask", "trees", "history", "tools"] }, "path?": S(1200), "revision?": S(64), "id?": ID, "before?": S(110),
+    "preview?": B,
+    "history?": B,
+    "storage?": B,
+    "filter?": { type: "string", enum: ["running", "waiting", "succeeded", "failed", "rejected", "stopped", "replaced", "skipped"] },
   } },
   "read.branches": { keep: "last", owner: true, fields: { root: S(2000) } },
   "read.runtimes": { keep: "last", owner: true, fields: {} },
@@ -729,7 +736,7 @@ export const READS: Record<string, CommandSpec> = {
   "read.wip_diff": { keep: "last", owner: true, fields: { root: S(2000), branch: S(300), "path?": S(2000), "scope?": S(20) } },
   "read.agent_routines": { keep: "last", owner: true, fields: { agent: ID } },
   "read.agent_limits": { keep: "last", owner: true, fields: { agent: ID } },
-  "read.agent_routine": { keep: "last", owner: true, fields: { agent: ID, job: S(500), "offset?": N } },
+  "read.agent_routine": { keep: "last", owner: true, fields: { agent: ID, job: S(500), "offset?": N, "occurrence?": S(500), "history?": S(128), "before?": S(1500) } },
   "read.agent_routine_run": { keep: "last", owner: true, fields: { agent: ID, job: S(500), session: S(500) } },
   "read.agent_files": { keep: "last", owner: true, fields: { agent: ID, "dir?": S(2000) } },
   "read.agent_file": { keep: "last", owner: true, fields: { agent: ID, path: S(2000) } },

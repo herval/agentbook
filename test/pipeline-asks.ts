@@ -107,6 +107,17 @@ await test("what can't be a workflow is said in words the agent can act on", () 
   no([], /workflow isn't an object/);
 });
 
+await test("a module edit preserves other grants and cannot substitute a dashboard", () => {
+  const original = draft();
+  const script = { code: "export default () => null", reach: { commands: ["gh"], tools: [] }, dashboard: { page: "p", keeps: ["widget"] } };
+  const single = { ...original, steps: [{ ...original.steps[0], harness: "code", model: "", effort: "", agent: undefined, script, to: [{ stage: "end", when: "" }] }] };
+  const change = (s: unknown) => handed(single, { steps: [{ id: single.start, script: s }] });
+  const code = "export default () => ({summary:'OK'})";
+  assert.deepEqual(change({ code }).steps[0].script, { ...script, code });
+  assert.throws(() => change({ dashboard: { page: "another" } }), /dashboard/);
+  assert.throws(() => change({ reach: { commands: ["sh -c touch"] } }), /commands/);
+  assert.throws(() => handed(original, { steps: [{ id: original.start, script }] }), /existing Code/);
+});
 await test("the person's clock goes with the schedule's UTC", () => {
   const said = brief("ask-1", draft(), { kind: "claude-code", here: ["codex", "claude-code"], zone: "America/Sao_Paulo" });
   assert.match(said, /The person's clock is America\/Sao_Paulo, GMT-03:00 now/);

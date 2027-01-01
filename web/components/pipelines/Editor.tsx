@@ -1,3 +1,4 @@
+import { Worktrees } from "./Worktrees.tsx";
 // A pipeline, changed on its own row: a + on every arrow, and a form under it for the face that's picked. All of it is a
 // draft (plugin/shared/pipeline-draft.ts) until Save, which makes the next version of it (shared/saved-pipelines.ts). One
 // that isn't finished is kept in this browser.
@@ -6,7 +7,9 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { draftOf, editable, fault, readDraft, STEP_MAX, type Draft, type Fault } from "../../../plugin/shared/pipeline-draft.ts";
 import { harnessName, PIPELINE_AGENT, type PipelineWhole } from "../../../plugin/shared/pipelines.ts";
-import { pipelinesHref } from "../../lib/route.ts";
+import { flowRunsHref, pipelinesHref, useRoute } from "../../lib/route.ts";
+import { getApp } from "../../lib/store.ts";
+import { FeedSwitch } from "../routines/parts.tsx";
 import { toast } from "../../lib/toast.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { EffortMeter, runWords } from "../bar/SettingsChip.tsx";
@@ -14,7 +17,8 @@ import { Icon } from "../Icon.tsx";
 import { MenuPick, type MenuRow } from "../MenuPick.tsx";
 import { useAsk, type Asked } from "./AskBox.tsx";
 import { address, isAt, kept as keptAt, LIST, savedAway, useHere, useSend, type Location } from "./data.ts";
-import { GateForm, NameBox, StartForm, stepName, StepForm, type Change } from "./EditForm.tsx";
+import { GateForm, NameBox, StartForm, stepName, StepForm, addChoices, stepFields, type Change } from "./EditForm.tsx";
+import { FolderWarnings } from "./StepOptions.tsx";
 import { howSays } from "./how.tsx";
 import { Row, type Face } from "./Row.tsx";
 import { placed, type Drawing, type Stop } from "./row.ts";
@@ -28,8 +32,8 @@ import { doerOf } from "./who.tsx";
 
 // `was`: the pipeline as the edit began, and `id` the version that was. `at`: where its steps' agents were picked, and
 // `away` those picked at other machines. `asked`: what an agent was asked for.
-type Kept = { id: string; at: { machine: string; folder: string }; was: Draft; draft: Draft; away?: Away; asked?: Asked };
-const keyFor = (page: string) => `agentbook.pipeline:${page}`;
+type Kept = { id: string; generation?: number; at: { machine: string; folder: string }; was: Draft; draft: Draft; away?: Away; asked?: Asked };
+const keyFor = (page: string) => `agentbook.pipeline:${getApp().me?.id}:${page}`;
 // Nothing for one this page can't read, as after somebody changed it by hand.
 export function keptEdit(page: string): Kept | null {
   try {
@@ -94,18 +98,15 @@ type Props = {
 type Now = Held & { past: Held[] };
 // The most Undo takes back.
 const PAST = 200;
-const PUT: MenuRow[] = [
-  { value: "step", text: "Step", face: <Icon name="agents" /> },
-  { value: "gate", text: "Approval", face: <Icon name="hand" /> },
-];
 
 export function Editor({ places, loc, setLoc, p, template, saved, refresh, name, tools, news }: Props) {
+  const editingFlow = useRoute().name === "flows";
   const page = p ? p.id : `new:${loc.workspace}:${template.id}`;
   const { machine } = loc.source;
   const picksAt = (m: string) => p?.picks?.[m];
   const [kept] = useState(() => keptEdit(page));
   const elsewhere = kept && kept.at.machine !== machine;
-  const [base, setBase] = useState(() => ({ was: elsewhere ? withPicks(kept.was, picksAt(machine)) : kept ? kept.was : p ? draftOf(p.definition, picksAt(machine)) : template.draft, id: kept?.id ?? p?.live ?? "" }));
+  const [base, setBase] = useState(() => ({ was: elsewhere ? withPicks(kept.was, picksAt(machine)) : kept ? kept.was : p ? draftOf(p.definition, picksAt(machine)) : template.draft, id: kept?.id ?? p?.live ?? "", generation: kept ? kept.generation : p?.generation }));
   const [now, setNow] = useState<Now>(() => {
     const sel = (kept?.draft || base.was).start;
     const one: Held = { draft: kept?.draft || base.was, sel, away: kept?.away || {} };
@@ -138,13 +139,13 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
   // Another version is in use, and there's nothing here to lose: no edit, or one that says the same, as when another tab
   // saved this. Not while an agent changes this one: what comes back is made from what was sent.
   useEffect(() => {
-    if (!p || asked.now || p.live === base.id) return;
+    if (!p || asked.now || p.live === base.id && p.generation === base.generation) return;
     const next = draftOf(p.definition, picksAt(machine));
     if (differs && !alike(draft, next)) return;
-    setBase({ was: next, id: p.live });
+    setBase({ was: next, id: p.live, generation: p.generation });
     setNow({ draft: next, sel: next.start, away, past: [] });
     setStale("");
-  }, [p?.live, differs, asked.now]);
+  }, [p?.live, p?.generation, differs, asked.now]);
   const at = useRef(machine);
   useEffect(() => {
     const from = at.current;
@@ -212,7 +213,7 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     const missing = fault(draft, { told });
     if (missing) return show(missing), null;
     setStale("");
-    const all = await send<PipelineWhole>(p ? keptAt(p.id) : LIST, { draft, picks: { ...away, [machine]: picksOf(draft) }, ...(p ? { was: base.id, ...(anyway ? { over: true } : {}) } : { workspace: loc.workspace }) }, (why, data) => {
+    const all = await send<PipelineWhole>(p ? keptAt(p.id) : LIST, { flows: true, adopt: editingFlow, generation: base.generation, draft, picks: { ...away, [machine]: picksOf(draft) }, ...(p ? { was: base.id, ...(anyway ? { over: true } : {}) } : { workspace: loc.workspace }) }, (why, data) => {
       if (!data?.stale) return setError(why);
       setStale(why);
       refresh?.();
@@ -223,7 +224,7 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     const { pipeline: made } = all;
     const next = draftOf(made.definition, made.picks?.[machine]);
     keep(page, null);
-    setBase({ was: next, id: made.live });
+    setBase({ was: next, id: made.live, generation: made.generation });
     setNow({ draft: next, sel: selOf(next, placed(lineOf(next, () => null)), rowKey(draft, sel)), away: {}, past: [] });
     asks.end();
     setAsked({ threads: [] });
@@ -254,6 +255,8 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     if (g != null) return { name: s.gates[g].name.trim() || "Approval", face: <YouAvatar size="" />, note: <small>You</small> };
     const who = doerOf(loc, s);
     const name = stepName(draft, s);
+    if (s.script) return { name, face: <span className="av av--run"><Icon name="code" /></span>, note: <small>Code</small> };
+    if (s.approval) return { name, face: <YouAvatar size="" />, note: <small>You</small> };
     if (!who) return { name, face: <span className="av"><Icon name="bot" /></span>, note: <small className="pw-red">{harnessName(s.harness)}</small> };
     const says = howSays({ agent: who.page, model: s.model, effort: s.effort, mode: s.mode });
     return {
@@ -271,10 +274,12 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     };
   };
   const plus = (key: string, { x, y }: { x: number; y: number }, arrow: Arrow) => {
-    const put = (kind: string) => (kind === "gate" ? change(addGate(draft, arrow), { focus: "prompt" }) : change(addStep(draft, arrow, was), { focus: "name" }));
+    const put = (kind: string) => (kind === "gate" ? change(addGate(draft, arrow), { focus: "prompt" }) :
+      change(addStep(draft, arrow, was, stepFields(kind, loc, draft.steps.find((x) => x.id === arrow.step))), { focus: "name" }));
+    const choices = addChoices(loc, takesGate(draft, arrow));
     return (
       <span key={key} className="pw-put" data-add={key} style={{ left: x, top: y }}>
-        {takesGate(draft, arrow) ? <MenuPick id={`add ${key}`} label="Add" none btnClass="pw-add" menuClass="pw-addmenu" face={<Icon name="plus" />} rows={PUT} onPick={put} /> : (
+        {choices.length > 1 ? <MenuPick id={`add ${key}`} label="Add" none btnClass="pw-add" menuClass="pw-addmenu" face={<Icon name="plus" />} rows={choices} onPick={put} /> : (
           <button type="button" className="pw-add" aria-label="Add step" title="Add step" onClick={() => put("step")}><Icon name="plus" /></button>
         )}
       </span>
@@ -317,7 +322,7 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
   const props = { loc, draft, was, change };
   return <>
     <div className="pipe-tools">
-      <p className="crumbs"><a href={pipelinesHref()}>Pipelines</a><span className="sep">/</span>{name || "New pipeline"}</p>
+      <p className="crumbs"><a href="#/flows">Flows</a><span className="sep">/</span>{name || "New flow"}</p>
       <div className="pipe-group pipe-machine">
         <Place places={places} loc={loc} off={busy || waiting} named={!p} setLoc={(l) => {
           if (!p) keep(page, null);
@@ -327,13 +332,20 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
       </div>
     </div>
     {news}
+    {p && <div className="flow-head">
+      <a href={flowRunsHref("pipeline:" + p.id)}>Runs</a>
+      {p.definition.graph.stages.some((s) => s.worktree) && <Worktrees flow={p.id} />}
+      <dl className="flow-post"><FeedSwitch url={keptAt(p.id)} on={p.feed} onDone={refresh} /></dl>
+    </div>}
+    {p?.away && <p className="flow-warning">Apply on the page that owns the flow.</p>}
+    <FolderWarnings steps={draft.steps} />
     <section className="card pw-editor" ref={card} onFocus={() => (fresh.current = true)} inert={busy}>
       <header className="pw-ehead" inert={waiting}>
         <Avatar agent={PIPELINE_AGENT} />
         <NameBox className="pw-title" name={draft.name} f="flow" set={(name) => change({ ...draft, name }, { typed: true })} />
         <span className="pw-acts">
           {past.length > 0 && <button type="button" className="icon-btn" aria-label="Undo" title="Undo" onClick={undo}><Icon name="undo" /></button>}
-          <button type="button" className="btn btn--line" disabled={(!!p && !differs) || !!stuck || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+          <button type="button" className="btn btn--line" disabled={p?.away || (!!p && !differs) || !!stuck || busy} onClick={() => void save()}>{busy ? "Applying…" : "Apply"}</button>
           {!stuck && <RunButton places={places} loc={loc} ready={ready} which={p && { pipeline: p.id, use: p.live }} before={p && !differs ? undefined : () => save()} />}
         </span>
       </header>

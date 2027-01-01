@@ -32,7 +32,7 @@ process.env.AGENTBOOK_RECORDS_SOON_MS = String(1e9);
 for (const k of ["AGENTBOOK_SERVER_HOME", "AGENTBOOK_FILES", "AGENTBOOK_URL", "AGENTBOOK_PLUGIN_DIR"]) delete process.env[k];
 const { commit, relay, state, storage, store } = await import("../server/core/state.ts");
 const { PeerTables } = await import("../plugin/shared/storage/peers.ts");
-const { sayHubs, sayOwnMachine, tellsHere } = await import("../server/core/machines.ts");
+const { firesHere, sayHubs, sayOwnMachine, tellsHere } = await import("../server/core/machines.ts");
 const { createRecords, RECORDS_PATH } = await import("../server/records.ts");
 
 const ME = "m-alpha";
@@ -371,6 +371,43 @@ try {
   check(goes?.refs?.[betaThreadHere]?.machine === PEER.machine && goes.refs[betaThreadHere].local === "post-b", `and goes with the machine of each (${JSON.stringify(goes?.refs)})`);
   const spokePost = { ...betaPost, id: "fp3", record: { ...betaPost.record, id: "fp3", machine: PEER.machine } };
   check(records.take([spokePost], { machine: "m-gamma", hub: false, kinds: ALL }) === 0 && !state.feed_posts.fp3, "a spoke can't hand on another machine's post");
+
+  // A one-page clock. An older or disconnected writer can't replace live code
+  // or insert a new run merely by having a clock ahead of the home page.
+  says = ALL.filter((x) => x !== "flows");
+  records.heard("beta", says);
+  check(records.flowsBlocked() === "beta", "The old writer is named even after a downgrade.");
+  const make = { t: "routine.write" as const, rid: "timed", name: "Triage", generation: 1, flow_home: ME, prompt: "Test", kind: "agent" as const,
+    schedule: { kind: "every" as const, everyMs: 1800000 }, accept: { v: 1, by: { user: "owner" } } };
+  commit(make);
+  check(!(await send()).some((r) => r.id === "timed"), "An older page never gets an activated flow.");
+  says = ALL;
+  await send();
+  const timed = (await send()).find((r) => r.id === "timed");
+  check(!records.flowsBlocked() && !!timed?.record?.serial, "An empty exchange detects an upgrade and resends the new generation.");
+  const from = { machine: PEER.machine, hub: true, kinds: ALL };
+  const copyFlow = (id: string, fields: object) => ({ ...timed, id, record: { ...timed.record, id, ...fields } });
+  const ahead = { name: "Stale", changed: "2099-10-01T00:00:00Z", generation: 5, serial: 90000, flow_home: PEER.machine };
+  check(records.take([copyFlow("timed", ahead)], from) === 0 && state.routines.timed.name === "Triage", "An advanced clock and generation can't move the home.");
+  const remote = (fields: object) => [copyFlow("remote", { machine: PEER.machine, flow_home: PEER.machine, serial: 10, ...fields })];
+  check(!records.take(remote({}), { ...from, kinds: [] }) && records.take(remote({}), from) === 1 && !firesHere(state.routines.remote), "A new flow on beta has no second scheduler.");
+  check(records.take(remote({ serial: 11, name: "New", changed: "2000-01-01T00:00:00Z" }), from) === 1 &&
+    !records.take(remote({ serial: 10, changed: ahead.changed }), from) && state.routines.remote.name === "New", "A later receipt wins even if the wall clock goes back.");
+  check(!records.take(remote({ ...ahead, generation: undefined }), from) &&
+    !records.take(remote(ahead), { ...from, machine: "m-gamma" }), "A legacy whole record and another hub can't undo the activation.");
+  commit({ t: "pipeline.save", pid: "adopted", workspace: "one", owner: "u1", version: { id: "original", definition: flow("Original.") } });
+  commit({ t: "pipeline.save", pid: "adopted", workspace: "one", owner: "u1", adopt: { home: ME }, version: { id: "adopted-now", definition: flow("Updated.") } });
+  const current = (await send()).find((r) => r.id === "adopted");
+  const original = state.pipelines.adopted.previous;
+  check(current?.record?.serial && original.source === "pipeline:adopted" && original.live === "original" && original.versions.join() === "original",
+    "Conversion retained the source and version ids on the authoritative page.");
+  const lost = { ...current, record: { ...current.record, generation: undefined, changed: ahead.changed }, gone: true };
+  check(!records.take([lost], from) && state.pipelines.adopted.live === "adopted-now" && !state.pipelines.adopted.archived,
+    "A stale legacy tombstone cannot remove a converted pipeline.");
+  commit({ t: "record.put", kind: "pipelines", id: "adopted", from: PEER.machine, record: { ...lost.record, live: "original" }, rows: {} });
+  check(state.pipelines.adopted.live === "adopted-now" && state.pipelines.adopted.generation === 1, "Replay ignores an older pipeline writer.");
+  commit({ t: "record.put", kind: "routines", id: "remote", record: remote({ ...ahead, generation: undefined })[0].record, rows: {}, from: PEER.machine });
+  check(state.routines.remote.name === "New", "Log replay also rejects a legacy whole-record write.");
 
   // ---------- a workspace that goes, with others of the same repository left ----------
   // Last: the server's own code says which machine this is as it's imported.

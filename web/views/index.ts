@@ -11,6 +11,7 @@ import { WorktreePage } from "./worktrees/WorktreePage.tsx";
 import { Artifacts } from "./artifacts/Artifacts.tsx";
 import { PageView } from "./pages/PageView.tsx";
 import { RoutinesMoved } from "./routines/RoutinesMoved.tsx";
+import { Flows } from "./flows/Flows.tsx";
 import { MyRoutine } from "./routines/MyRoutine.tsx";
 import { NotePage } from "./notes/NotePage.tsx";
 import { Groups } from "./groups/Groups.tsx";
@@ -44,6 +45,7 @@ export const VIEWS: Record<string, ComponentType> = {
   artifacts: Artifacts,
   page: PageView,
   routines: RoutinesMoved,
+  flows: Flows,
   myroutine: MyRoutine,
   note: NotePage,
   groups: Groups,

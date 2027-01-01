@@ -171,10 +171,18 @@ const fakeMcp = { name: "mcp-client", inject: ["tools"], apply() {} };
 // The Cordis-shaped ctx the plugin gets: on() for events (prepend: true puts one first), effect() for what it undoes
 // when unloaded, inject() for dsh's services (its web app's session controller unless `app` is false), its loader.
 type Listener = (...args: unknown[]) => unknown;
-function standIn({ app = true } = {}) {
+function standIn({ app = true, separateModels = false } = {}) {
   const listeners = new Map<string, Listener[]>();
   const undo: ((() => void) | undefined)[] = [];
   const services: Record<string, unknown> = { agents: { get: (id: string) => live.get(id) }, userQuestions: { answer: (agent: LiveAgent, callId: string, answer: { answers: { selected: string[] }[] }) => lateAnswers.push({ agent, callId, answer }) }, ...(app ? { sessionController: controller, workspaceRegistry } : {}) };
+  if (app && separateModels) {
+    services.sessionController = { commands: controller.commands };
+    services.modelController = { catalog: async () => ({ ...CATALOG, default: { ...CATALOG.default, model: "deepseek-v4-pro" } }) };
+    services.workspaceRegistry = {
+      resolveByPath: async () => ({ id: "ws-app", defaultEnvironmentId: "env-app" }),
+      environments: { mainDirectory: (id: string) => id === "env-app" ? project : undefined },
+    };
+  }
   return {
     on(name: string, fn: Listener, opts?: true | { prepend?: boolean }) {
       const list = listeners.get(name) || listeners.set(name, []).get(name);
@@ -511,6 +519,27 @@ try {
   const acp = await post("/api/launch", { prompt: "Another one", agent: "dsh", root: project });
   await sleep(500);
   check(creates.length === madeBefore, `with dsh web closed, a thread you start doesn't go there (${acp.status} ${acp.error || ""})`);
+
+  // Newer dsh moved model discovery and the workspace root to separate services.
+  dsh = standIn({ separateModels: true });
+  plugin.apply(dsh, { url: URL, profile: "web" });
+  check(await until(async () => (await state()).agents.find((x) => x.id === "dsh")?.models?.default === "deepseek-official/deepseek-v4-pro"), "A new model controller updates the picker's default");
+  const offersBig = async () => (await state()).agents.find((x) => x.id === "dsh")?.models?.list.some((m) => m.id === "nokey/big");
+  CATALOG.routableProviders.push("nokey");
+  dsh.emit("llm/adapters-updated");
+  check(await until(offersBig), "Adding a provider key updates the model picker without reconnecting");
+  CATALOG.routableProviders.pop();
+  dsh.emit("llm/models-updated");
+  check(await until(async () => (await offersBig()) === false), "A model that loses access leaves the picker");
+  const checkout = path.join(project, ".claude", "worktrees", "flow-run");
+  fs.mkdirSync(checkout, { recursive: true });
+  for (const root of [project, checkout]) {
+    const at = creates.length;
+    const run = await post("/api/launch", { prompt: "Check the folder", agent: "dsh", root });
+    const created = await until(() => creates[at]);
+    check(run.status === 200 && (root === project ? created?.workspaceId === "ws-app" && !created.cwd : created?.cwd === checkout && !created.workspaceId),
+      root === project ? "The current folder joins the default workspace" : "A run's worktree keeps the requested folder");
+  }
 } catch (e) {
   console.log(`FAIL  ${e.stack || e.message}`);
   failures++;

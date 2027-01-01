@@ -21,6 +21,7 @@ import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { emptyState } from "../plugin/shared/store.ts";
 import { makePasskey } from "./fake-passkey.ts";
 import { digest, imported, runsOn } from "./harness-pipelines.ts";
+import { createNews, type NewsHost } from "../server/news.ts";
 
 const FRIDAY = "2026-12-25T09:00:00.000Z", MONDAY = "2026-12-28T09:00:00.000Z", TUESDAY = "2026-12-29T09:00:00.000Z", WEDNESDAY = "2026-12-30T09:00:00.000Z";
 const at = (iso: string) => mock.timers.setTime(Date.parse(iso));
@@ -67,6 +68,7 @@ function machine(file = db()) {
     // As the page hears of it, and as it's kept.
     on: (automation = "morning") => api.on().find((s) => s.automation === automation),
     kept: () => storage.use(PipelineHistory).schedules(),
+    history: () => storage.use(PipelineHistory).history().runs.map((x) => x.s),
     run: () => storage.use(PipelineHistory).get(runs()[0].id),
     api: () => api, changes: () => changes,
     allow: (f: typeof permit) => { permit = f; },
@@ -115,21 +117,24 @@ assert.equal(m.started.length, 1, "one start, however often the machine looks");
 const [run] = m.runs();
 assert.deepEqual([run.automation, run.input, run.agent, run.status, run.pipeline, run.v, run.path, run.revision], ["morning", "What changed since yesterday? Go slow.", "codex", "running", "digest", 1, undefined, undefined]);
 assert.deepEqual([m.on().last, m.on().next], [{ at: MONDAY, run: run.id }, TUESDAY]);
-m.report();
 console.log("PASS  one that's on starts a run of the version its owner signed when it's due, once");
 
 at(TUESDAY);
 await m.tick();
 assert.equal(m.started.length, 1);
 assert.deepEqual(m.on().last, { at: TUESDAY, run: run.id, skipped: true });
+assert.deepEqual(m.history().filter((r) => r.noStart).map((r) => [r.started, r.status]), [[TUESDAY, "skipped"]]);
 assert.deepEqual(m.api().failing(), []);
+at(MONDAY); // End the fake turn inside the worker's deadline.
+m.report();
 await m.approve();
 at(WEDNESDAY);
 await m.tick();
 assert.equal(m.started.length, 2);
 m.report();
 await m.approve();
-console.log("PASS  a start is skipped while the run before still waits on its owner");
+console.log("PASS  a start is skipped while the run before is working");
+assert.equal(m.history().filter((r) => r.noStart).length, 1, "Later starts retain the earlier skip in Runs");
 
 at("2027-01-04T07:00:00.000Z"); // Monday: Thursday's and Friday's went by with the machine off
 m.reopen();
@@ -339,19 +344,21 @@ await again();
 twice.report();
 at("2027-03-04T09:00:00.000Z");
 await twice.tick();
-assert.deepEqual([twice.runs().length, twice.on().last], [1, { at: "2027-03-04T09:00:00.000Z", run: twice.runs()[0].id, skipped: true }]);
+assert.deepEqual([twice.runs().length, twice.on().last], [2, { at: "2027-03-04T09:00:00.000Z", run: twice.runs("running")[0].id }]);
+twice.report();
 await twice.sign(null, 2, []);
 await twice.sign(daily, 2);
 at("2027-03-05T09:00:00.000Z");
 await twice.tick();
-assert.equal(twice.runs().length, 1, "also once it's turned off and on");
+assert.equal(twice.runs().length, 3, "also once the schedule is turned off and on");
+twice.report();
 await twice.approve();
-console.log("PASS  any run of a schedule that's still open holds up the next start");
+console.log("PASS  waiting runs of the same schedule can be replaced after retry or reactivation");
 
 // The clock is a year ahead as the machine wakes, then right again.
 at("2028-03-06T12:00:00.000Z");
 await twice.tick();
-assert.equal(twice.runs().length, 2);
+assert.equal(twice.runs().length, 4);
 twice.report();
 await twice.approve();
 at("2027-03-05T12:00:00.000Z");
@@ -359,14 +366,14 @@ await twice.tick();
 assert.equal(twice.on().next, "2027-03-08T09:00:00.000Z");
 at("2027-03-08T09:00:05.000Z");
 await twice.tick();
-assert.equal(twice.runs().length, 3);
+assert.equal(twice.runs().length, 5);
 twice.report();
 await twice.approve();
 at("2027-03-08T08:00:00.000Z");
 await twice.tick();
 at("2027-03-08T09:00:05.000Z");
 await twice.tick();
-assert.deepEqual([twice.runs().length, twice.on().next], [3, "2027-03-09T09:00:00.000Z"], "a clock set back an hour starts nothing twice");
+assert.deepEqual([twice.runs().length, twice.on().next], [5, "2027-03-09T09:00:00.000Z"], "a clock set back an hour starts nothing twice");
 console.log("PASS  a clock that was wrong for a while neither silences a schedule nor starts it twice");
 
 // One turned on before agentbook kept pipelines, when it started whatever was in the repository: this machine has nothing
@@ -423,6 +430,64 @@ at("2027-03-10T09:00:00.000Z");
 await full.tick();
 assert.deepEqual(full.started.map((s) => [s.agent, s.mode, s.locked]), [["spare", "full", true]]);
 console.log("PASS  a schedule's runs have the agents and the access their owner signed");
+
+// Fresh approval every half hour. A refused start and a decision made during a
+// permission prompt must both leave the original decision in control.
+{
+  const b = machine();
+  const quick = { ...daily, automations: [{ ...daily.automations[0], crons: ["*/30 * * * *"] }] };
+  const notices: ReturnType<NewsHost["newsOf"]> = [];
+  const news = createNews({
+    ownerOf: () => ({ id: "owner" }), idOf: (_, id) => id, quiet: () => true, newsOf: () => notices,
+    commit: ({ items }) => notices.push(...items.map((x) => ({ ...x, at: new Date().toISOString() }))),
+  });
+  const device = { store: { state: b.state } } as Parameters<typeof news.hear>[0];
+  const hear = (post: string) => news.hear(device, { t: "session.pipeline", post });
+  const half = (n: number) => at(new Date(Date.parse("2027-03-11T00:00:00Z") + n * 1800e3).toISOString());
+  half(-1);
+  await b.sign(quick);
+  half(0);
+  await b.tick();
+  b.report();
+  for (let n = 1; n <= 16; n++) {
+    const [old] = b.runs("waiting");
+    half(n);
+    await Promise.all([b.tick(), b.tick()]);
+    const [next] = b.runs("running");
+    assert.equal(next.replaces, old.id);
+    assert.equal(b.runs("replaced").find((r) => r.id === old.id).replacedBy, next.id);
+    assert.equal(b.state.questions.some((q) => q.post === old.id && !q.answered), false);
+    assert.equal(b.state.sessions[next.id].pipeline.replaces, old.id);
+    // A replayed admission or a repeated update on a muted run is still one alert.
+    hear(next.id);
+    hear(next.id);
+    assert.equal(notices.length, n);
+    assert.equal(notices.at(-1).post, next.id);
+    assert.equal(notices.at(-1).key, `replaced|${old.id}|${next.id}`);
+    assert.equal(notices.at(-1).text, "A new run replaced a waiting approval.");
+    await assert.rejects(b.api().command({ action: "approve", root: b.root, id: old.id, version: old.version, workspace: "app", agent: old.agent }, "owner"), /newer run/);
+    b.report();
+    hear(next.id);
+    assert.equal(notices.length, n);
+    if (n === 8) b.reopen();
+  }
+  assert.equal(b.runs("replaced").length, 16);
+  assert.equal(b.started.length, 17);
+  const [old] = b.runs("waiting");
+  b.allow(async () => ({ error: "refused" }));
+  half(17);
+  await b.tick();
+  assert.equal(b.on().last.error, "Refused");
+  assert.deepEqual(b.runs("waiting"), [old]);
+  b.allow(async () => { await b.approve(); return null; });
+  half(18);
+  await b.tick();
+  assert.equal(b.on().last.skipped, true);
+  assert.equal(b.runs("succeeded")[0].id, old.id);
+  assert.equal(notices.length, 16);
+  assert.equal(b.started.length, 17);
+  console.log("PASS  16 replacements in eight hours, then a refusal and an approval that wins during admission");
+}
 
 // The machine's gate, with its owner's passkey: turning one on is signed, and
 // each start after that is held to everything but a signature.

@@ -457,7 +457,7 @@ export interface Runtime {
     where?: string;
     of(agent: string): unknown;
     list(agent: string): Promise<unknown>;
-    get(agent: string, job: string, opts?: { offset?: number }): Promise<unknown>;
+    get(agent: string, job: string, opts?: { offset?: number; brief?: boolean }): Promise<unknown>;
     run?(agent: string, job: string, session: string): Promise<unknown>;
     act?(agent: string, job: string, action: string): Promise<unknown>;
     loops?(s: Session): unknown;

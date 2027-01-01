@@ -7,7 +7,8 @@ import { feedMore, feedMoreBusy, nowOf } from "../lib/feed.ts";
 import { hueVars } from "../lib/format.ts";
 import { plainMentions } from "../lib/mentions.tsx";
 import { postPics } from "../lib/markdown.ts";
-import { machineHref, threadHref, threadOwnHref } from "../lib/route.ts";
+import { flowResultHref, machineHref, threadHref, threadOwnHref } from "../lib/route.ts";
+import type { FlowCard } from "../../plugin/shared/api.ts";
 import { found, haystack, hits, excerpt } from "../lib/search.ts";
 import { serverFound } from "../lib/feed.ts";
 import { agentOf, useApp } from "../lib/store.ts";
@@ -353,6 +354,20 @@ export function LaunchCard({ launch: l }: { launch: Launch }) {
   );
 }
 
+export function CodeResultCard({ row, compact }: { row: FlowCard; compact?: boolean }) {
+  return (
+    <a className={`act-row fp-row flow-result-card${compact ? "" : " card"}`} href={flowResultHref(row.routine, row.id)}>
+      <Icon name="code" />
+      <span className="fp-row-t">
+        <b>{row.name}</b>
+        {row.summary && <small>{row.summary}</small>}
+      </span>
+      <span className={row.status === "Failed" ? "chip chip--off" : "chip"}>{row.status}</span>
+      <time>{ago(row.at)}</time>
+    </a>
+  );
+}
+
 // Memoized: a feed update changes a card or two, and keeps every other record as it was, so only those draw again (each
 // card's own store subscriptions still redraw it when what it shows changes).
 // `minute` draws every card again once a minute, for what says how long ago (a card used to draw again on each update of
@@ -365,6 +380,7 @@ export const FeedCard = memo(function FeedCard({ k, record }: { k: string; recor
   if (k.startsWith("their:")) return <TheirFeedCard card={record as TheirCard} />;
   if (k.startsWith("task:")) return <TaskFeedCard task={record as TaskRow} />;
   if (k.startsWith("fpost:")) return <FeedPostCard fpost={record as FPostRow} />;
+  if (k.startsWith("result:")) return <CodeResultCard row={record as FlowCard} />;
   return null;
 });
 // Show more, at a list's end while it has more.

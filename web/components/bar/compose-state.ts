@@ -169,7 +169,7 @@ export function launchBranch(p: Project, branchPick: Record<string, string>) {
   const here = p.branch || "this commit"; // no branch when the folder's on a detached commit
   const items: LaunchItem[] = [
     { value: "", text: `Current folder (${here})`, face: here, title: `Works on ${here}, in ${p.name}'s folder` },
-    { value: "tree", text: "New worktree", face: "New worktree", tree: true, title: `A worktree of its own (.claude/worktrees), on a new branch off ${here} named after what it's doing` },
+    { value: "tree", text: "New worktree", face: "new", tree: true, title: `New branch from ${here} in .claude/worktrees` },
   ];
   const open = new Map(wips().filter((w) => w.machine === p.machine && w.root === p.root && w.state !== "clear").map((w) => [w.branch, w]));
   // (Until the branches are here, the one picked is taken to be there: its machine says when it isn't.)

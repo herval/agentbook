@@ -101,14 +101,18 @@ let server: Agentbook;
 async function start() {
   server = spawnAgentbook({ env, stdio: ["ignore", "ignore", "pipe"] });
   server.stderr.on("data", (d) => process.env.DEBUG && process.stderr.write(d));
-  for (let i = 0; i < 50; i++) {
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    if (server.exitCode != null || server.signalCode) throw Error("The test server exited during startup");
     try {
       if ((await fetch(URL + "/api/health")).ok) return;
     } catch {}
     await sleep(100);
   }
+  throw Error("The test server did not become healthy within 20 seconds");
 }
 async function stop() {
+  if (server.exitCode != null || server.signalCode) return;
   const gone = new Promise((r) => server.once("exit", r));
   server.kill("SIGTERM");
   await gone;

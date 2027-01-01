@@ -6,7 +6,9 @@ import { runPart } from "../../../plugin/shared/pipelines.ts";
 import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
 import { clock, dur, firstLine } from "../../lib/format.ts";
 import { useDraft, useNow } from "../../lib/hooks.ts";
-import { threadPageHref } from "../../lib/route.ts";
+import { routineHref, threadPageHref } from "../../lib/route.ts";
+import { labels, pipelineAt } from "./data.ts";
+import { ResultActions } from "../../views/flows/ResultActions.tsx";
 import { useApp } from "../../lib/store.ts";
 import { subAt } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
@@ -40,7 +42,7 @@ export function RunLive({ s, pick }: { s: Run; pick?: (stage: string) => void })
   const doing = live?.step ? (live.step.kind === "say" ? firstLine(live.step.text) : <StepWords thread={v.post || s.id} st={live.step} plain />) : v.post || s.mine === false ? "Working" : "Starting";
   const line = (
     <>
-      <Avatar agent={v.agent ?? step.agent} size="av--xs" />
+      {step.kind ? <Icon name={step.kind === "code" ? "code" : step.kind === "decide" ? "branch" : "hand"} /> : <Avatar agent={v.agent ?? step.agent} size="av--xs" />}
       <b>{step.name}</b>
       <span className="muted">{doing}</span>
       <time>{dur(now - Date.parse(v.started))}</time>
@@ -62,6 +64,11 @@ const why = (c: PipelineCourse, m: Message) => {
 export function RunNow({ s, qs, said, pick, href }: { s: Run; qs: Question[]; said?: Message[]; pick?: (stage: string) => void; href?: string }) {
   const { status, error } = s.pipeline;
   const asks = useAsks(s);
+  const ahead = s.pipeline.waitingFor;
+  const name = useApp((app) => ahead && (app.rows[ahead]?.title || app.data?.flow_runs?.find((x) => x.post === ahead)?.name));
+  if (ahead && status === "running") return <p className="pw-note">{ahead === s.id || ahead === s.pipeline.run ? "Waiting for the previous step to finish." :
+    <>Waiting for <a href={threadPageHref(ahead)}>{name || "another run"}</a>.</>}</p>;
+  if (status === "replaced") return <p className="pw-note">Replaced {s.pipeline.replacedBy && <a href={threadPageHref(s.pipeline.replacedBy)}>Open new run</a>}</p>;
   if (asks.length) return <>{asks.map((q) => <InConvo key={q.id} thread={{ agent: nowStep(s).agent }}><AskBlock q={q} by={nowStep(s).name} /></InConvo>)}</>;
   if (status === "running") return <RunLive s={s} pick={pick} />;
   if (status === "waiting") return <>{qs.filter((q) => q.post === s.id && !q.answered).map((q) => <InConvo key={q.id} thread={s}><RunAsk s={s} q={q} href={href} /></InConvo>)}</>;
@@ -152,8 +159,14 @@ export function RunBody({ detail, on }: Under) {
           Show earlier messages
         </button>
       )}
+      {s.pipeline.replaces && <p className="pw-note"><a href={threadPageHref(s.pipeline.replaces)}>Previous approval</a></p>}
+      {s.pipeline.worktree && s.pipeline.pipeline && <p className="pw-note">
+        <Icon name="worktree" /> <a href={s.pipeline.pipeline.startsWith("routine:") ? routineHref(s.pipeline.pipeline.slice(8)) : pipelineAt(s.pipeline.pipeline)}>{s.pipeline.worktree}</a>
+      </p>}
       <Rows rows={told(s, messages)} />
       <RunNow s={s} qs={qs} said={messages} pick={(stage) => on.pick(tabOf(s.pipeline, stage))} />
+      {s.mine !== false && !!s.pipeline.run && <ResultActions key={s.id} name={s.pipeline.name} at={s.started} status={labels[s.pipeline.status]}
+        thread={s.id} version={s.pipeline.version} count={s.pipeline.visits.length} />}
     </>
   );
 }
@@ -182,7 +195,8 @@ const NONE: never[] = [];
 // One face's. `x`: a step's own thread, where you see that.
 function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null; messages: Message[]; qs: Question[] }) {
   const c = s.pipeline;
-  const [stage, gate] = at.split("/");
+  const [stage, selected] = at.split("/");
+  const gate = stepOf(c, stage)?.kind === "approval" ? "0" : selected;
   const last = c.visits.length - 1;
   const here = c.visits[last]?.stage === stage && c.status !== "succeeded";
   const mine = s.mine !== false;
@@ -204,7 +218,7 @@ function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null
   const now = here && (gate == null ? !c.visits[last].reported : c.visits[last].decisions.length === Number(gate) && !!c.visits[last].reported);
   const come = c.visits.some((v) => v.stage === stage);
   // A stopped or a failed run can go on, so what's after that is still to come.
-  const over = c.status === "succeeded" || c.status === "rejected" || (!going(c) && !roomy(c));
+  const over = c.status === "succeeded" || c.status === "rejected" || c.status === "replaced" || (!going(c) && !roomy(c));
   return (
     <>
       {mine && <StepTold key={at} s={s} stage={stage} gate={gate == null ? undefined : Number(gate)} open={!rows.length} />}
@@ -227,8 +241,8 @@ export function RunTimes({ s }: { s: Run }) {
       {list.map(({ stage, ms }) => {
         const step = stepOf(c, stage);
         return (
-          <div key={stage} className={c.status === "running" && c.stage === stage ? "is-now" : undefined} title={doer(step.agent)}>
-            <Avatar agent={step.agent} size="av--xs" />
+          <div key={stage} className={c.status === "running" && c.stage === stage ? "is-now" : undefined} title={step.kind ? undefined : doer(step.agent)}>
+            {step.kind ? <Icon name={step.kind === "code" ? "code" : step.kind === "decide" ? "branch" : "hand"} /> : <Avatar agent={step.agent} size="av--xs" />}
             <span>
               <b>{step.name}</b>
               <i style={{ width: `${Math.max(3, (ms / most) * 100)}%` }} />

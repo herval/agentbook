@@ -5,12 +5,13 @@ import type { ReactNode } from "react";
 import { nextId, STEP_MAX, type Draft, type DraftGate, type DraftSchedule, type DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
 import { title, type PipelineAutomation } from "../../../plugin/shared/pipelines.ts";
 import { Avatar } from "../Avatar.tsx";
-import { Seg } from "../bar/SettingsChip.tsx";
+import { CodeFields, StepOptions, emptyScript } from "./StepOptions.tsx";
+import { TestStep } from "./TestStep.tsx";
 import { Icon, type IconName } from "../Icon.tsx";
 import { MenuPick, type MenuRow } from "../MenuPick.tsx";
 import { SchedulePicker, type SchedForm } from "../routines/SchedulePicker.tsx";
 import type { Location } from "./data.ts";
-import { howSettings } from "./how.tsx";
+
 import { FullAccess, readyRow, type Ready } from "./RunDialog.tsx";
 import { Gone, Turns, type Kept } from "./Schedules.tsx";
 import { addRoute, addStep, copyStep, removeGate, removeRoute, removeStep, same, setGate, setRoute, setStep, type Edited } from "./steps.ts";
@@ -58,69 +59,95 @@ const Line = ({ label, children, className = "" }: { label: string; children: Re
 
 export const stepName = (d: Draft, s: DraftStep) => s.name.trim() || `Step ${d.steps.indexOf(s) + 1}`;
 
-export function StepForm(props: Props & { step: DraftStep }) {
-  const { draft, was, change, step: s } = props;
+export function StepForm(props: Props & { step: DraftStep; single?: boolean; fixed?: boolean; continuing?: boolean }) {
+  const { draft, was, change, step: s, loc } = props;
   const set = (more: Partial<DraftStep>) => change(setStep(draft, s.id, more), { typed: true });
   // Only the first step's file usually says what goes in, which is what a run asks for (StartForm). Another's stays to be
   // changed where it does, and while it's emptied.
   const gets = useRef(false);
   gets.current ||= !!s.inputs && s.id !== draft.start;
   return (
-    <div className="pw-form">
+    <div className={props.single ? "pw-form flow-single" : "pw-form"}>
       <div>
-        <div className="pw-name-row">
+        {!props.single && <div className="pw-name-row">
           <NameBox name={s.name} f="name" set={(name) => set({ name })} />
           <Act icon="copy" name="Duplicate" run={() => change(copyStep(draft, s.id, was), { focus: "name" })} />
           {draft.steps.length > 1 && <Act icon="trash" name="Remove" run={() => change(removeStep(draft, s.id))} />}
-        </div>
-        <textarea className="pw-text" data-f="prompt" aria-label="Instructions" placeholder="What to do" value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+        </div>}
+        {!s.approval && !s.decide && !props.continuing && <Who {...props} />}
+        {s.decide && <label className="pw-f">Connector
+          <select value={s.decide.connector} onChange={(e) => set({ decide: { connector: e.target.value } })}>
+            {!loc.source.deciders?.some((c) => c.id === s.decide.connector) && <option value={s.decide.connector}>{s.decide.connector || "Choose a connector"}</option>}
+            {loc.source.deciders?.map((c) => <option value={c.id} key={c.id}>{c.name}</option>)}
+          </select>
+          {!loc.source.deciders?.length && <a href="#/connectors">Enable Decide</a>}
+        </label>}
+        {s.script ? <CodeFields loc={loc} step={s} previous={was?.steps.find((b) => b.id === s.id)?.script} set={(script) => set({ script })} /> : <textarea className="pw-text" data-f="prompt" aria-label={s.approval ? "Approval question" : s.decide ? "Question" : "Instructions"} placeholder={s.decide ? "Does the change touch billing?" : "What to do"} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />}
+        {s.script && <TestStep key={s.id} step={s} steps={draft.steps} />}
         {gets.current && <Words label="Gets" f="inputs" value={s.inputs} placeholder="What the step before hands over" set={(inputs) => set({ inputs })} />}
-        <Words label="Hands over" f="outputs" value={s.outputs} placeholder="What the next step gets" set={(outputs) => set({ outputs })} />
+        {!props.single && !s.approval && !s.decide && !s.script && <Words label="Hands over" f="outputs" value={s.outputs} placeholder="What the next step gets" set={(outputs) => set({ outputs })} />}
       </div>
-      <div className="pw-side">
-        <Who {...props} />
+      {!props.single && !props.fixed && <div className="pw-side">
+        {!s.approval && !s.decide && loc.source.flows && <>
+          <label className="pw-f">Result
+            <select value={s.outputType || ""} onChange={(e) => change(setStep(draft, s.id, { outputType: e.target.value as DraftStep["outputType"] || undefined }))}>
+              <option value="">Text</option><option value="json">JSON</option><option value="boolean">Boolean</option><option value="number">Number</option>
+            </select>
+          </label>
+        </>}
+        {loc.source.flows && <>
+          {s.id !== draft.start && <label className="pw-f">Input
+            <select value={s.inputFrom || ""} onChange={(e) => change(setStep(draft, s.id, { inputFrom: e.target.value || undefined }))}>
+              <option value="">Previous result</option><option value="$run">Run input</option>
+              {draft.steps.filter((x) => x.id !== s.id).map((x) => <option key={x.id} value={x.id}>{stepName(draft, x)}</option>)}
+            </select>
+          </label>}
+          {(s.id !== draft.start || s.inputKey) && <label className="pw-f">Input field
+            <input placeholder="Whole result" value={s.inputKey || ""} onChange={(e) => set({ inputKey: e.target.value || undefined })} />
+          </label>}
+        </>}
         <Next {...props} />
-      </div>
+      </div>}
     </div>
   );
 }
 
-// Who does it: your agents there by face, and what the picked one runs on, laid open.
 function Who({ loc, draft, change, step: s }: Props & { step: DraftStep }) {
   const { source } = loc;
   const has = doerOf(loc, s);
-  const [agents, ...settings] = howSettings({ agent: has?.page || "", model: has ? s.model : "", effort: s.effort, mode: s.mode }, doersAt(loc), ({ agent, ...how }) => {
-    const { id, harness } = source.agents.find((a) => a.page === agent);
-    // The first of its kind has it anyway: that's nobody's pick.
-    const usual = source.agents.find((a) => a.harness === harness).id === id;
-    change(setStep(draft, s.id, { harness, agent: usual ? undefined : id, ...how }));
-  });
-  return (
-    <>
-      <div className="pw-agents" role="radiogroup" aria-label="Agent">
-        {agents.rows.map((r) => (
-          <button key={r.value} type="button" role="radio" aria-checked={!!r.on} data-agent={r.value} onClick={() => !r.on && agents.onPick(r.value)}>
-            <Avatar agent={r.value} />
-            <span>{r.text}</span>
-          </button>
-        ))}
-      </div>
-      {!has && <p className="pipe-error" role="alert">{lacks(loc, s)}</p>}
-      {settings.map((x) => (
-        <Line key={x.key} label={x.label}>
-          {x.seg ? <Seg of={x} /> : (
-            <MenuPick
-              id={x.key} label={x.label} what={x.what} title={x.rows.find((r) => r.on)?.text} rows={x.rows} onPick={x.onPick} btnClass="pw-model" menuClass="run-list"
-              face={<>{x.face}<Icon name="down" /></>}
-            />
-          )}
-        </Line>
-      ))}
-    </>
-  );
+  const how = s.script ? undefined : { agent: has?.page || "", model: has ? s.model : "", effort: s.effort, mode: s.mode };
+  return <>
+    <StepOptions id={s.id} how={how} agents={doersAt(loc)} branch={source.flows && source.git} tree={s.worktree}
+      setTree={(on) => change(setStep(draft, s.id, { worktree: on || undefined }))}
+      choose={({ agent, ...how }) => {
+        const next = source.agents.find((a) => a.page === agent);
+        if (!next) return;
+        const usual = source.agents.find((a) => a.harness === next.harness).id === next.id;
+        change(setStep(draft, s.id, { harness: next.harness, agent: usual ? undefined : next.id, ...how }));
+      }} />
+    {!has && !s.script && <p className="pipe-error" role="alert">{lacks(loc, s)}</p>}
+  </>;
 }
 
-const NEW = "/new"; // no step has a / in its id
+export function stepFields(kind: string, loc: Location, from?: DraftStep): Partial<DraftStep> {
+  if (kind === "decide") return { name: "Decide", harness: "decide", worker: "", agent: undefined, mode: "plan", model: "", effort: "", decide: { connector: loc.source.deciders?.[0]?.id || "" }, outputType: "boolean" };
+  if (kind === "code" || kind === "approval") return {
+    worker: "", agent: undefined, harness: kind, model: "", effort: "", mode: "plan",
+    ...(kind === "code" ? { name: "Code", script: emptyScript() } : { name: "Approval", approval: true, prompt: "Continue?" }),
+  };
+  if (from && !from.approval && !from.script && !from.decide) return {};
+  return { worker: "", agent: undefined, harness: loc.source.agents[0]?.harness || "codex", mode: "plan", model: "", effort: "" };
+}
+export function addChoices(loc: Location, gate = false): MenuRow[] {
+  return [
+    { value: "step", text: "Agent", face: <Icon name="agents" /> },
+    ...(loc.source.flows ? [
+      { value: "code", text: "Code", face: <Icon name="code" /> },
+      { value: "approval", text: "Approval", face: <Icon name="hand" /> },
+      ...(loc.source.deciders?.length ? [{ value: "decide", text: "Decide", face: <Icon name="branch" /> }] : []),
+    ] : gate ? [{ value: "gate", text: "Approval", face: <Icon name="hand" /> }] : []),
+  ];
+}
 // Where it goes, and when, where there's more than one way.
 function Next({ loc, draft, was, change, step: s }: Props & { step: DraftStep }) {
   const several = s.to.length > 1;
@@ -132,27 +159,27 @@ function Next({ loc, draft, was, change, step: s }: Props & { step: DraftStep })
             ...draft.steps.filter((x) => x.id !== s.id || e.stage === s.id).map((x) => ({ value: x.id, text: stepName(draft, x), face: <Avatar agent={doerOf(loc, x)?.page || ""} size="av--xs" />, on: x.id === e.stage })),
             { value: "end", text: "End", face: <Icon name="stop" />, on: e.stage === "end" },
             { divider: "" },
-            { value: NEW, text: "New step", face: <Icon name="plus" /> },
+            ...addChoices(loc).map((row) => ({ ...row, value: "/" + row.value })),
           ];
           const to = rows.find((r) => r.on);
           return (
             <div key={n} className={`pw-route${several ? "" : " is-one"}`}>
-              {several && <textarea rows={1} data-f={`when-${n}`} aria-label="When" placeholder="When" maxLength={1200} value={e.when} onChange={(ev) => change(setRoute(draft, s.id, n, { when: ev.target.value }), { typed: true })} />}
+              {s.decide ? (n === 0 ? "Yes" : "No") : several && <textarea rows={1} data-f={`when-${n}`} aria-label="When" placeholder={s.script ? n ? "else" : "failed > 0" : "When"} maxLength={1200} value={e.when} onChange={(ev) => change(setRoute(draft, s.id, n, { when: ev.target.value }), { typed: true })} />}
               <span>
                 <MenuPick
                   id={`to-${n}`} label="Next step" what="step" title={to?.text} rows={rows} btnClass="pw-model" menuClass="run-list pw-steps"
                   face={<>{to?.face}<span className="opt-v">{to?.text}</span><Icon name="down" /></>}
-                  onPick={(stage) => (stage === NEW ? change(addStep(draft, { step: s.id, to: n }, was), { focus: "name" }) : change(setRoute(draft, s.id, n, { stage })))}
+                  onPick={(stage) => (stage.startsWith("/") ? change(addStep(draft, { step: s.id, to: n }, was, stepFields(stage.slice(1), loc, s)), { focus: "name" }) : change(setRoute(draft, s.id, n, { stage })))}
                 />
-                {several && <Act icon="x" name="Remove route" run={() => change(removeRoute(draft, s.id, n))} />}
+                {several && !s.decide && <Act icon="x" name="Remove route" run={() => change(removeRoute(draft, s.id, n))} />}
               </span>
             </div>
           );
         })}
-        <button className="btn btn--sm btn--ghost" type="button" onClick={() => change(addRoute(draft, s.id), { focus: `when-${s.to.length}` })}>
+        {!s.decide && <button className="btn btn--sm btn--ghost" type="button" onClick={() => change(addRoute(draft, s.id), { focus: `when-${s.to.length}` })}>
           <Icon name="plus" />
           Add route
-        </button>
+        </button>}
       </div>
     </Line>
   );

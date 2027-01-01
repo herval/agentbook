@@ -13,6 +13,11 @@ export default tool({
       version: { type: "integer", description: "Version in your latest step instructions." },
       status: { type: "string", enum: ["done", "failed"] },
       result: { type: "string", maxLength: 6000, description: "Evidence and output or a specific blocker." },
+      output: { anyOf: [
+        { type: "object" }, { type: "boolean" }, { type: "number" }, { type: "string" },
+        { type: "array", items: { anyOf: [{ type: "object" }, { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }] } },
+        { type: "null" },
+      ], description: "Optional typed JSON output up to 8 KiB. Only include the value the flow requests." },
       files: { type: "array", items: { type: "string" }, maxItems: PIPELINE_FILES, description: "Paths of files the person should see with the result, above all where they approve it: a picture, a video, a PDF. They show beside the result and on your thread, so don't send them with ab_file too." },
       edge: { type: "integer", description: "Only on a numbered choice, the first matching route, starting at 1." },
       reason: { type: "string", maxLength: 600, description: "Why that condition holds." },

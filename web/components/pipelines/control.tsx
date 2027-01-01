@@ -6,10 +6,14 @@ import { create } from "zustand";
 import { unaccepted } from "../../../plugin/shared/full-access.ts";
 import { PIPELINE_LIMIT } from "../../../plugin/shared/pipelines.ts";
 import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
+import type { FlowDecision } from "../../../plugin/shared/flow-values.ts";
+import type { SavedReview } from "../../../plugin/shared/flow-steps.ts";
+import { threadPageHref } from "../../lib/route.ts";
 import { machineOf } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, tooLong } from "../../lib/format.ts";
 import { getDraft, putBack, setDraft } from "../../lib/hooks.ts";
+import { getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Question } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -26,11 +30,13 @@ import { doersOn, howSays, howSettings } from "./how.tsx";
 import type { How } from "./how.tsx";
 import type { Run } from "./RunRow.tsx";
 import { stepOf } from "./said.tsx";
+import { useReads } from "./data.ts";
 
 const at = (s: Run) => `/api/sessions/${encodeURIComponent(s.id)}/pipeline`;
 const send = (s: Run, body: object) => post(at(s), { version: s.pipeline.version, ...body }).catch((e) => (toast(e.message), { ok: false }));
 // Whether a run has room for another step: past the limit, there's only what's left to say yes to.
-export const roomy = (c: PipelineCourse) => c.visits.length < PIPELINE_LIMIT;
+export const roomy = (c: PipelineCourse) => !!c.visits.at(-1)?.saved ||
+  c.visits.filter((v) => c.stages.find((s) => s.stage === v.stage)?.kind !== "approval").length < PIPELINE_LIMIT && c.visits.length < 120;
 
 // What moves a run on. Its buttons are off from a press until the run is somewhere else.
 function useMove(s: Run): [boolean, (body: object) => Promise<boolean>] {
@@ -49,26 +55,47 @@ function useMove(s: Run): [boolean, (body: object) => Promise<boolean>] {
 export function GoOn({ s, className = "btn btn--dark btn--sm" }: { s: Run; className?: string }) {
   const [busy, move] = useMove(s);
   const failed = s.pipeline.status === "failed";
+  if (failed && s.pipeline.visits.at(-1)?.saved) return <a className={className} href={threadPageHref(s.id)}>Review result</a>;
   return (
     <button className={className || undefined} type="button" disabled={busy} onClick={() => void move({ action: "retry" })}>
       <Icon name={failed ? "repeat" : "play"} />
-      {failed ? "Retry" : "Go on"}
+      {s.pipeline.visits.at(-1)?.saved ? "Retry delivery" : failed ? "Retry" : "Go on"}
     </button>
   );
 }
 
-// The same, with your note where there's a box for one (`boxed`). That has the draft of the run's own box, which goes to
-// the step at work (RunConvo.tsx's RunFoot): what you were writing as the step ended is in the next one there is.
+// Move a half-written message to the decision that interrupted the worker. A note belongs
+// to that run and version even after switching threads or revisiting the same step.
 const NOTE_MAX = 1600;
-const draftOf = (s: Run) => `c:${s.id}`;
+const draftOf = (s: Run) => `flow-note:${getApp().me?.id}:${s.id}:${s.pipeline.version}`;
+function remember(key: string, text: string) {
+  try {
+    if (text) sessionStorage.setItem(key, text);
+    else sessionStorage.removeItem(key);
+  } catch {}
+}
 function useNoted(s: Run, boxed: boolean): [boolean, (body: object) => Promise<void>] {
   const [busy, move] = useMove(s);
+  const key = draftOf(s);
+  useEffect(() => {
+    const from = `c:${s.id}`;
+    if (!boxed || getDraft(key)) return;
+    let previous = "";
+    try { previous = sessionStorage.getItem(key); } catch {}
+    if (previous) return setDraft(key, previous);
+    if (!getDraft(from)) return;
+    const text = getDraft(from);
+    setDraft(key, text);
+    remember(key, text);
+    setDraft(from, "");
+  }, [key, s.id, boxed]);
   const decide = async (body: object) => {
     const note = boxed ? getDraft(draftOf(s)).trim() : "";
     const over = tooLong("Notes", note, NOTE_MAX);
     if (over) return void toast(over);
     if (note) setDraft(draftOf(s), "");
-    if (!(await move({ answer: note, ...body })) && note) putBack(draftOf(s), note);
+    if (!(await move({ answer: note, ...body })) && note) putBack(key, note);
+    else if (boxed && !getDraft(key)) remember(key, "");
   };
   return [busy, decide];
 }
@@ -76,7 +103,7 @@ const NoteBox = ({ s }: { s: Run }) => (
   <div className="cmt-form">
     <div className="cmt-in">
       <div className="text-box">
-        <MsgBox draft={draftOf(s)} stageKey={null} placeholder="Add a note" label="Note" />
+        <MsgBox key={draftOf(s)} draft={draftOf(s)} onInput={(text) => remember(draftOf(s), text)} stageKey={null} placeholder="Add a note" label="Note" />
       </div>
     </div>
   </div>
@@ -87,9 +114,15 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
   const c = s.pipeline;
   const [busy, decide] = useNoted(s, !href);
   const step = stepOf(c, c.stage);
+  const preview = step.kind === "approval" && s.mine !== false;
+  const { answers, refresh } = useReads<{ decision: FlowDecision; offline?: boolean }>(preview ? [at(s) + "?decision=" + c.version] : []);
+  const read = answers[0];
+  const ready = read?.data?.decision?.version === c.version && !read?.data?.offline;
+  const choices = ready ? read.data.decision.choices : [];
+  const blocked = (i: number) => busy || (preview && (!choices[i] || !!choices[i].error));
   // Where the step goes on is yours to pick at its last approval, when it can go more than one way.
   const picks = step.to[0]?.when && c.visits.at(-1).decisions.length + 1 === step.gates.length ? step.to : [];
-  const ran = [...new Set(c.visits.map((v) => v.stage).reverse())].map((stage) => stepOf(c, stage));
+  const ran = [...new Set(c.visits.map((v) => v.stage).reverse())].map((stage) => stepOf(c, stage)).filter((x) => x.kind !== "approval");
   return (
     <div className="ask pw-ask" data-ask={q.id}>
       <p className="ask-flag">
@@ -101,11 +134,26 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
         <Coded text={q.title} />
       </p>
       <Detail q={q} />
+      {preview && !ready && (read ? (
+        <div className="pw-evidence">
+          {read.error || (read.data?.offline ? "Machine offline." : "Approval changed.")}
+          <button type="button" className="btn btn--line btn--sm" onClick={refresh}>Retry</button>
+        </div>
+      ) : <p className="muted">Reading result…</p>)}
+      {choices.map((choice, i) => (
+        <div className="pw-evidence" key={i}>
+          <b>{[step.to[i].when, choice.name || "End"].filter(Boolean).join(" → ")}</b>
+          {choice.error ? <p className="err">{choice.error}</p> :
+            choice.input !== undefined && choice.input !== "" && <pre>{JSON.stringify(choice.input, null, 2)}</pre>}
+          {!!choice.reach?.commands.length && <div>Commands · {choice.reach.commands.join(", ")}</div>}
+          {!!choice.reach?.tools.length && <div>Tools · {choice.reach.tools.join(", ")}</div>}
+        </div>
+      ))}
       {!href && <NoteBox s={s} />}
       {picks.length > 0 && (
         <div className="poll">
           {picks.map((e, i) => (
-            <button key={i} className="poll-opt" type="button" disabled={busy} onClick={() => void decide({ action: "approve", edge: i + 1 })}>
+            <button key={i} className="poll-opt" type="button" disabled={blocked(i)} onClick={() => void decide({ action: "approve", edge: i + 1 })}>
               <b>{e.when}</b>
               <small>{e.stage === "end" ? "Ends the run" : `Goes to ${stepOf(c, e.stage)?.name}`}</small>
             </button>
@@ -114,22 +162,23 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
       )}
       <div className="pw-ways">
         {!picks.length && (
-          <button className="btn btn--dark" type="button" disabled={busy} onClick={() => void decide({ action: "approve" })}>
+          <button className="btn btn--dark" type="button" disabled={blocked(0)} onClick={() => void decide({ action: "approve" })}>
             <Icon name="check" />
             Approve
           </button>
         )}
-        {roomy(c) && href && (
+        {step.kind === "approval" && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void decide({ action: "reject" })}>Reject</button>}
+        {!!ran.length && roomy(c) && href && (
           <a className="btn btn--line" href={href}>
             <Icon name="undo" />
             Send back
           </a>
         )}
-        {roomy(c) && !href && (
+        {!!ran.length && roomy(c) && !href && (
           <MenuPick
             id={`back:${s.id}`} label="Send back" none btnClass="btn btn--line" menuClass="run-list"
             face={<><Icon name="undo" />Send back</>}
-            rows={ran.map((x) => ({ value: x.stage, text: x.name, face: <Avatar agent={x.agent} size="av--xs" /> }))}
+            rows={ran.map((x) => ({ value: x.stage, text: x.name, face: x.kind === "code" ? <Icon name="code" /> : <Avatar agent={x.agent} size="av--xs" /> }))}
             onPick={(to) => !busy && void decide({ action: "back", to })}
           />
         )}
@@ -141,6 +190,65 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
 // The longest reason that reads as a heading.
 export const SHORT = 160;
 export const whyFailed = ({ visits, error }: PipelineCourse) => visits.at(-1).error || error;
+function ChangedValues({ saved }: { saved: SavedReview }) {
+  const { memo, now } = saved.conflict;
+  const rows = (saved.widgets || []).map((raw) => {
+    const { id, ...fields } = raw as Record<string, unknown> & { id: string };
+    const current = now.widgets?.[id] as { title?: string };
+    const before = current && Object.fromEntries(Object.keys(fields).map((k) => [k, current[k]]));
+    const value = (fields: Record<string, unknown>) => {
+      if (!fields || Object.keys(fields).length !== 1 || !fields.data) return fields;
+      const data = fields.data as Record<string, unknown>;
+      return Object.keys(data).length === 1 && Object.hasOwn(data, "value") ? data.value : data;
+    };
+    return { name: current?.title || id, before: value(before), after: value(fields) };
+  });
+  if (!rows.length || JSON.stringify(memo) !== JSON.stringify(now.memo)) rows.push({ name: "Memo", before: now.memo, after: memo });
+  const show = (x: unknown) => {
+    const raw = JSON.stringify(x) ?? "—";
+    return raw.length <= 90 ? raw : raw.slice(0, 89) + "…";
+  };
+  return <div className="pw-evidence">
+    <table className="pw-compare">
+      <thead><tr><th>Field</th><th>Current</th><th>Saved</th></tr></thead>
+      <tbody>{rows.map(({ name, before, after }, i) => <tr key={i}>
+        <th scope="row">{name}</th><td>{show(before)}</td><td>{show(after)}</td>
+      </tr>)}</tbody>
+    </table>
+    <details>
+      <summary>Full values</summary>
+      <b>Current</b><pre>{JSON.stringify(now, null, 2)}</pre>
+      <b>Saved</b><pre>{JSON.stringify({ widgets: saved.widgets, memo, output: saved.output }, null, 2)}</pre>
+    </details>
+  </div>;
+}
+
+function SavedResult({ s, busy, decide }: { s: Run; busy: boolean; decide: (body: object) => void }) {
+  const { answers, refresh } = useReads<{ saved?: SavedReview; offline?: boolean }>([at(s) + "?saved=" + s.pipeline.version]);
+  const read = answers[0];
+  const saved = read?.data?.saved;
+  if (!read) return <p>Reading result…</p>;
+  if (!saved || read.error || read.data?.offline || saved.version !== s.pipeline.version) return <div className="pw-evidence">
+    <p>{read.error || (read.data?.offline ? "Machine offline." : "Run changed.")}</p>
+    <button type="button" className="btn btn--line btn--sm" onClick={refresh}>Reload</button>
+  </div>;
+  const { conflict, widgets } = saved;
+  return <>
+    {conflict ? <ChangedValues saved={saved} /> : <div className="pw-evidence">
+      <b>Saved result</b>
+      <p>{saved.summary}</p>
+      {saved.output !== undefined && <pre>{JSON.stringify(saved.output, null, 2)}</pre>}
+      {!!widgets?.length && <pre>{JSON.stringify(widgets, null, 2)}</pre>}
+    </div>}
+    {conflict && <p className="ask-text">{widgets?.length ? "Replaces the current memo and listed widgets." : "Replaces the current memo."}</p>}
+    <div className="pw-ways">
+      <button type="button" disabled={busy} className="btn btn--dark" onClick={() => decide({ action: "retry", resolution: conflict?.resolution })}>
+        {conflict ? "Use saved result" : "Retry delivery"}
+      </button>
+      {conflict && <button type="button" className="btn btn--line" disabled={busy} onClick={refresh}>Refresh</button>}
+    </div>
+  </>;
+}
 // A step that failed: again, on what it ran on or on something else, with an answer to what its agent said. On a card, only
 // again. `children`: the reason, where that's more than a line.
 export function RunFailed({ s, card = false, children }: { s: Run; card?: boolean; children?: ReactNode }) {
@@ -148,7 +256,8 @@ export function RunFailed({ s, card = false, children }: { s: Run; card?: boolea
   const error = whyFailed(c);
   const full = s.mine !== false && unaccepted(error);
   const again = s.mine !== false && roomy(c);
-  const boxed = again && !card && !full && !!c.visits.at(-1).post;
+  const saved = s.mine !== false && c.visits.at(-1).saved;
+  const boxed = again && !card && !full && !saved && !!c.visits.at(-1).post;
   const [busy, decide] = useNoted(s, boxed);
   const [picking, setPicking] = useState(false);
   const step = stepOf(c, c.stage);
@@ -160,10 +269,12 @@ export function RunFailed({ s, card = false, children }: { s: Run; card?: boolea
       </p>
       {(!full && children) || <p className={!full && error.length > SHORT ? "ask-text" : "ask-q"}>{full ? "Full access isn't accepted yet" : error}</p>}
       {full && <p className="ask-text"><FullWarning agent={step.agent} /></p>}
+      {saved && !card && <SavedResult s={s} busy={busy} decide={decide} />}
       {boxed && <NoteBox s={s} />}
       {(again || dismissable(s)) && (
         <div className="pw-ways">
-          {again && (
+          {saved && card && <a className="btn btn--dark" href={threadPageHref(s.id)}>Review result</a>}
+          {again && !saved && (
             <button className="btn btn--dark" type="button" disabled={busy || picking} onClick={() => void decide({ action: "retry", ...(full ? { accept: true } : {}) })}>
               <Icon name={full ? "check" : "repeat"} />
               {full ? "Accept and retry" : "Retry"}
@@ -179,6 +290,10 @@ export function RunFailed({ s, card = false, children }: { s: Run; card?: boolea
 
 // What a step runs on in this run, as its chip. Each pick goes at once, one after the other.
 export function StepChip({ s, stage, onPicking }: { s: Run; stage: string; onPicking?: (going: boolean) => void }) {
+  if (stepOf(s.pipeline, stage)?.kind) return null;
+  return <AgentChip s={s} stage={stage} onPicking={onPicking} />;
+}
+function AgentChip({ s, stage, onPicking }: { s: Run; stage: string; onPicking?: (going: boolean) => void }) {
   const step = stepOf(s.pipeline, stage);
   const has: How = { agent: step.agent, model: step.model || "", effort: step.effort || "", mode: step.mode || "plan" };
   const [picked, setPicked] = useState<How | null>(null);
@@ -227,11 +342,12 @@ export function StepTold({ s, stage, gate, open }: { s: Run; stage: string; gate
   }, [shown, s.id]);
   const step = told?.find((x) => x.stage === stage);
   const text = gate == null ? step?.text : step?.gates[gate];
-  const body = text ? <Markdown text={text} /> : <p className="muted">{error || (told ? "No instructions." : "Reading…")}</p>;
+  const code = gate == null && stepOf(s.pipeline, stage)?.kind === "code";
+  const body = text ? (code ? <pre>{text}</pre> : <Markdown text={text} />) : <p className="muted">{error || (told ? "No instructions." : "Reading…")}</p>;
   if (gate != null) return <div className="pw-how">{body}</div>;
   return (
     <details className="pw-how" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
-      <summary>Instructions</summary>
+      <summary>{code ? "Source" : "Instructions"}</summary>
       {body}
     </details>
   );

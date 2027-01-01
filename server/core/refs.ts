@@ -1,7 +1,7 @@
 import { foldedInto } from "../../plugin/shared/store.ts";
 import { machineName, wholeName } from "../../plugin/shared/ids.ts";
 import { stepTurn as inStep } from "../../plugin/shared/pipelines.ts";
-import { goingOn, onlyRuns, quietRun, runsPost } from "../../plugin/shared/routine-feed.ts";
+import { goingOn, onlyRuns, quietRun, routinePosts, runsPost } from "../../plugin/shared/routine-feed.ts";
 import { isListed } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
@@ -133,7 +133,7 @@ export function quietThread(D: Device | undefined, s: Session | null | undefined
   const p = host || { D, s, id };
   const is = host ? { ...host.s, wrote: later(s.wrote, host.s.wrote) } : s;
   const on = going.get(p.id);
-  return on ? on.r.feed === false && onlyRuns(is, on) : quietRun(is, p.D.store.state, state.routines);
+  return on ? !routinePosts(on.r) && onlyRuns(is, on) : quietRun(is, p.D.store.state, state.routines, state.pipelines);
 }
 // The routine it's a run of (one of agentbook's; an agent's own job is on the thread already, `cron`), or that goes on in
 // it (`routine_in`), and whether its runs post to the feed, for its chip and its button: nothing for any other thread.
@@ -143,7 +143,7 @@ export function runOf(p: PostRef | null | undefined, going = goingOn(state)): { 
   const there = going.get(p.id);
   // A paused one doesn't go on: only while its last run is the last thing there.
   const r = there && (there.r.on || onlyRuns(p.s, there)) ? there.r : null;
-  const on = r ? r.feed !== false : runsPost(p.s, p.D.store.state, state.routines);
+  const on = r ? routinePosts(r) : runsPost(p.s, p.D.store.state, state.routines, state.pipelines);
   return { ...(routine ? { routine } : {}), ...(r ? { routine_in: { id: r.id, name: r.name } } : {}), ...(on == null ? {} : { runs_post: on }) };
 }
 // The routine whose run a thread is on now: the one that started it or goes on in it, until its person writes there.
@@ -158,5 +158,5 @@ export function runNow(p: PostRef | null | undefined, wrote = p?.s.wrote): Routi
 export function postsToFeed(routine: RoutineRef, agent: string | null | undefined): boolean | null {
   if (routine.why === "cron") return agentRef(agent || "") ? !agentRef(agent!)!.a.feed_off?.includes(routine.id) : null;
   const r = state.routines[routine.id];
-  return r ? r.feed !== false : null;
+  return routinePosts(r);
 }

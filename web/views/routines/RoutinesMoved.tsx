@@ -1,9 +1,8 @@
-// #/routines and #/routines/new?thread=…&page=…: Routines' old address. Routines is your profile's Routines tab now,
-// so this forwards there, with New routine open and linked to what the address names (a thread's Repeat…).
+// Keep Repeat and old bookmarks on the same route as a new flow.
 import { useEffect } from "react";
 import { useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import { openRoutineForm, routinesHref, useRoutineUi } from "../../components/routines/routines.ts";
+import { routinesHref } from "../../components/routines/routines.ts";
 
 export function RoutinesMoved() {
   const route = useRoute();
@@ -11,8 +10,9 @@ export function RoutinesMoved() {
   const form = route.name === "routines" ? route.form : null;
   useEffect(() => {
     if (!me) return;
-    if (form && !useRoutineUi.getState().form) openRoutineForm(null, form);
-    location.replace(routinesHref());
+    const query = new URLSearchParams();
+    for (const [kind, value] of Object.entries(form || {})) if (value) query.set(kind, value);
+    location.replace(routinesHref() + (form ? "/new" + (query.size ? "?" + query : "") : ""));
   }, [me, form?.thread, form?.page, form?.note]);
   return null;
 }

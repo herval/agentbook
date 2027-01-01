@@ -223,6 +223,11 @@ export interface Held {
 
 // Records the server sends by `type:id` (q/feed, q/thread, q/threads): threads, pages' updates, threads still
 // starting, messages.
+export type FlowCard = {
+  id: string; routine: string; name: string; at: string; summary?: string;
+  status: "Completed" | "Skipped" | "Failed" | "Unknown";
+};
+
 export interface Records {
   [key: `thread:${string}`]: ThreadCard;
   [key: `page:${string}`]: PageRow;
@@ -231,7 +236,8 @@ export interface Records {
   [key: `their:${string}`]: TheirCard;
   [key: `task:${string}`]: TaskRow;
   [key: `fpost:${string}`]: FPostRow;
-  [key: string]: ThreadCard | PageRow | LaunchRow | Message | TheirCard | TaskRow | FPostRow;
+  [key: `result:${string}`]: FlowCard;
+  [key: string]: ThreadCard | PageRow | LaunchRow | Message | TheirCard | TaskRow | FPostRow | FlowCard;
 }
 // A post on the feed (ab_feed_post, or a source with its key), as one person sees it: server/api/feed-posts.ts's
 // postRow, with the quiet posts from its source that fold into its card (server/feed.ts's foldPosts).
@@ -489,6 +495,14 @@ export interface Step {
 // A routine as the page lists it (plugin/shared/routines.ts's routineSummary): its record, how it runs in words, an
 // agent routine's prompt and who runs it, the version waiting for your OK, and how its last run went.
 export type RoutineRow = Pick<Routine, "id" | "kind" | "name" | "about" | "on" | "page" | "keeps" | "live_v" | "code_v" | "last_ok" | "fails" | "agent" | "by" | "created"> & {
+  historyOn?: string | null;
+  generation?: number;
+  revision?: string;
+  target?: string;
+  worktree?: boolean;
+  mode?: import("./runtimes.ts").Mode;
+  effort?: string;
+  steps?: { id: string; name: string; agent?: string; kind: "agent" | "code" | "approval" | "decide"; worktree?: boolean }[];
   archived: { at: string; by: By | null; page?: string; note?: string } | null;
   every: RoutineSchedule;
   when: string;
@@ -532,7 +546,22 @@ export interface WatchingRow {
 
 // S.data: the chrome (q/side, buildSide): each kind of record but threads, as a list in the server's order, and what
 // isn't a record (server/side.ts's sideOf). Each kind is there once the chrome has it.
+export type OpenFlowRun = {
+  kind?: "code" | "approval" | "decide";
+  source: "routine" | "pipeline" | "provider";
+  flow: string;
+  id: string;
+  name: string;
+  at: string;
+  agent?: string;
+  post?: string;
+  machine?: string;
+  needs?: boolean;
+  offline?: boolean;
+  item?: string;
+};
 export interface PageData {
+  flow_runs?: OpenFlowRun[];
   agents?: AgentRow[];
   pages?: PageRow[];
   notes?: NoteRow[];
@@ -636,6 +665,7 @@ export type AgentRow = Agent & {
 };
 
 export interface AgentRoutines {
+  past?: number;
   n: number;
   paused?: number;
   failing?: number;
@@ -1265,7 +1295,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "shared" | "presets">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "shared" | "presets" | "flow_runs">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };

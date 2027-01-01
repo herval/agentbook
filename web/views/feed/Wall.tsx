@@ -13,7 +13,8 @@ import { postPics } from "../../lib/markdown.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { columnsFor, coverPic, placePins, shownRatio } from "../../lib/pins.ts";
 import type { CoverPic } from "../../lib/pins.ts";
-import { pageHref, taskHref, theirThingHref, threadHref } from "../../lib/route.ts";
+import { flowResultHref, pageHref, taskHref, theirThingHref, threadHref } from "../../lib/route.ts";
+import type { FlowCard } from "../../../plugin/shared/api.ts";
 import { useApp } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import type { FeedList, FPostRow, LaunchRow, PageRow, TaskRow, TheirCard, Thread } from "../../lib/types.ts";
@@ -328,6 +329,10 @@ function tallOf(k: string, rec: FeedList["records"][string]): number {
 function pinOf(k: string, rec: FeedList["records"][string], minute: number): ReactNode {
   if (k.startsWith("thread:")) return <ThreadPin key={k} t={rec as Thread} minute={minute} />;
   if (k.startsWith("fpost:")) return <PostPin key={k} p={rec as unknown as FPostRow} minute={minute} />;
+  if (k.startsWith("result:")) {
+    const r = rec as FlowCard;
+    return <Pin key={k} id={k} href={flowResultHref(r.routine, r.id)} title={r.name} said={r.summary} who={<><Icon name="code" /><b>{r.status}</b></>} at={r.at} />;
+  }
   if (k.startsWith("page:")) return <PagePin key={k} p={rec as unknown as PageRow} minute={minute} />;
   if (k.startsWith("task:")) return <TaskPin key={k} t={rec as unknown as TaskRow} minute={minute} />;
   if (k.startsWith("their:")) return <TheirPin key={k} c={rec as unknown as TheirCard} minute={minute} />;

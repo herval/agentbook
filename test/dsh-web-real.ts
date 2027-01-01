@@ -189,9 +189,12 @@ try {
     JSON.stringify([
       { insert: [{ id: "agentbook", name: PLUGIN }, { id: "fake-dsh-page", name: PAGE }] },
       { id: "llm-deepseek", config: { baseURL: BASE, models: [{ id: "fixture-model" }, { id: "fixture-pro" }] } },
-      { id: "agent-default-model", config: { provider: "deepseek-official", model: "fixture-model" } },
     ]) + "\n",
   );
+  // A command-line patch pins the default and prevents dsh from saving a new one.
+  const profile = path.join(DSH_HOME, "profiles", "web", "cordis.patch.yml");
+  fs.mkdirSync(path.dirname(profile), { recursive: true });
+  fs.writeFileSync(profile, "- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: fixture-model\n");
   child = spawnTied(found.bin, ["--profile", "web", "--patch", patch, "--no-open", "--port", "0", "--host", "127.0.0.1"], { env: dshEnv, cwd: project, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.on("data", (d) => (dshLog += d));
   child.stderr.on("data", (d) => (dshLog += d));
@@ -274,6 +277,21 @@ try {
   await post(`/api/sessions/${sid2}/messages`, { text: "Which docs are here?" });
   check(await said(sid2, "There's a README."), "written to again from agentbook, it answers there");
   await resting(sid2);
+
+  const picked = "deepseek-official/fixture-pro";
+  const current = await until(async () => (await state()).agents.find((a) => a.id === "dsh" && a.models?.default === picked));
+  check(current, "The model picker follows the new default saved by dsh web");
+  const effort = current?.models?.list.find((m) => m.id === picked)?.efforts?.[0];
+  const alias = path.join(HOME, "dev", "link");
+  fs.symlinkSync(project, alias, "junction");
+  const n = asked.length;
+  const next = await post("/api/launch", { prompt: "Which docs are here?", agent: "dsh", root: alias, effort });
+  const sid3 = next.status === 200 && await until(async () => (await state()).sessions.find((x) => x.launch === next.lid)?.id);
+  const session = sid3 && await page(`/has?id=${encodeURIComponent(sid3)}`);
+  check(session?.workspace && session.cwd === project, "A link to the folder joins the same workspace");
+  const request = sid3 && await until(() => asked.slice(n).find((b) => b.tools?.length));
+  check(effort && request?.model === "fixture-pro", `An effort-only start uses the new default (${effort}, ${request?.model})`);
+  if (sid3) await resting(sid3);
 
   child.kill();
   check(await until(async () => !(await get("/api/runtimes")).runtimes?.find((x) => x.kind === "dsh")?.detail.includes("are threads too")), "once dsh web stops, its plugin's connection is gone");

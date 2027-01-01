@@ -22,6 +22,14 @@ type Store = ReturnType<typeof createStore>;
 function fill(store: Store, who: string, machine: string) {
   const id = (x: string) => `${x}-${who}`;
   store.commit({ t: "page.create", pid: id("page"), owner: who, title: "Plan", kind: "doc", machine } as never);
+  const rid = id("flow");
+  store.commit({ t: "routine.write", rid, page: id("page"), owner: who, kind: "code", name: "Count", code: "export default () => ({})", schedule: { kind: "manual" } });
+  const at = new Date().toISOString();
+  for (let n = 0; n <= 200; n++) store.commit({ t: "routine.run", rid, run: {
+    id: `${rid}-${String(n).padStart(3, "0")}`, at, ms: 1, why: "manual", ok: true, v: 1,
+  } });
+  store.checkpoint(true);
+  check(!store.state.routine_runs.some((r) => r.id === rid + "-000") && store.tables.runs.get(rid, rid + "-000"), "the oldest run of " + rid + " is only on disk");
   store.commit({ t: "group.create", gid: id("group"), owner: who, name: "Crew", machine } as never);
   store.commit({ t: "note.create", nid: id("note"), owner: who, title: "Notes", text: "", machine } as never);
   store.commit({ t: "task.add", tid: id("task"), owner: who, text: "Feed the hens", rank: 0, pages: [], posts: [], sent: [], machine } as never);
@@ -55,6 +63,7 @@ const again = (file: string) => createStore({ file });
     blobs: { forget: () => 0 } as never,
   });
   const kept = again(file);
+  check(!kept.tables.runs.bytes(["flow-ada"]) && kept.tables.runs.get("flow-bo", "flow-bo-000"), "account removal deletes older runs only for the removed account");
   check(left(kept) === all("bo") && gone.posts === 1 && gone.pipelines === 1, "an account deleted takes all of its own with it, its feed's posts and the keys that post there too, and nobody else's", [left(kept), gone]);
   check(!JSON.stringify(kept.state).includes("ada") && !kept.since(0).some((op) => JSON.stringify(op).includes("ada")), "and is nowhere in the database, what it read included", Object.entries(kept.state).filter(([, v]) => JSON.stringify(v)?.includes("ada")).map(([k]) => k));
 }
@@ -65,6 +74,7 @@ const again = (file: string) => createStore({ file });
   fill(store, "there", "m2");
   const gone = purgeRecords({ store, keep: (m) => m === null || m === "m1" });
   const kept = again(file);
+  check(!kept.tables.runs.bytes(["flow-there"]) && kept.tables.runs.get("flow-here", "flow-here-000"), "a spoke drops older runs from other machines and keeps the local history");
   check(left(kept) === all("here") && gone.posts === 1 && gone.pipelines === 1, "a machine made a spoke keeps what's its own and none of another's", [left(kept), gone]);
 }
 console.log(failures ? `\n${failures} failed` : "\nall passed");

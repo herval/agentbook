@@ -27,7 +27,7 @@ import { createGoals, didSteps, lasting } from "./goals.ts";
 import type { Goals } from "./goals.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
-import { PIPELINE_FILES, RUN_ASKS, harnessOf, inRun, pipelineLink, runPost } from "../shared/pipelines.ts";
+import { PIPELINE_FILES, RUN_ASKS, harnessOf, inRun, pipelineLink, runPost, runStage } from "../shared/pipelines.ts";
 import type { PipelineSchedule } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
@@ -143,6 +143,7 @@ import { answerPieces } from "../shared/mcp-answer.ts";
 import { LOCAL_MCPS, localMcp } from "../shared/mcp-local.ts";
 import type { LocalEnd } from "../shared/mcp-local.ts";
 import { createLocalMcps } from "./mcp-local.ts";
+import { ProviderRuns } from "../shared/storage/provider-runs.ts";
 import { ConnectorApps, connectorStep } from "../shared/storage/connector-apps.ts";
 import type { Step } from "./runtimes/kit/steps.ts";
 import { APP_CALL_BYTES } from "../shared/mcp-apps.ts";
@@ -197,6 +198,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const store = createStore({ acks: true, moveCorrupt: true, namesElsewhere: () => namesElsewhere });
   const { state } = store;
   const connectorApps = store.storage.use(ConnectorApps);
+  const providerRuns = store.storage.use(ProviderRuns);
   setInterval(() => connectorApps.prune(), 3600e3).unref();
 
   // Private terminals (its person's setting, on their profile): only threads started in agentbook are on it. A
@@ -443,7 +445,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     makeClaudeRuntime(),
     createCodex(),
     createHermes(),
-    createOpenClaw(),
+    createOpenClaw(providerRuns, MACHINE),
     createDsh(),
     createAntigravity(),
     createGrok(),
@@ -602,13 +604,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   };
   const hosted = () => !!serverUrl && (serverElsewhere || !serverOnLoopback());
-  const defaultClaudeRoutines = createClaudeRoutines({ state, commit, changed: () => pageChanged(), log, hosted });
+  const defaultClaudeRoutines = createClaudeRoutines({ state, commit, providerRuns, changed: () => pageChanged(), log, hosted });
   const profileRoutines = new Map<string, ReturnType<typeof createClaudeRoutines>>();
   const claudeRoutines = new Proxy(defaultClaudeRoutines, { get(target, key) {
     const config = currentAgentConfig();
     if (config?.kind !== "claude-code") return target[key];
     if (!profileRoutines.has(config.id)) {
-      const routines = bindAgentConfig(config, createClaudeRoutines({ state, commit, changed: () => pageChanged(), log, hosted }));
+      const routines = bindAgentConfig(config, createClaudeRoutines({ state, commit, providerRuns, changed: () => pageChanged(), log, hosted }));
       profileRoutines.set(config.id, routines);
       routines.begin();
     }
@@ -1378,6 +1380,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // A process moved to another post (/clear, resume): its delivery loop must re-poll for the new one.
     if (op.t === "session.hello") for (const key of [...waiters.keys()]) wake(key);
     if (op.t === "session.status" && op.turn === "end") {
+      queueMicrotask(() => pipelines.reap());
       saveSnapshot(state.sessions[op.post], true);
       setTimeout(() => reportTurn(op.post).catch((e) => log(`changes ${op.post}: ${e.message}`)), 1500).unref();
       setTimeout(() => work.touch(op.post, { changes: true, now: true }), 1500).unref();
@@ -3400,6 +3403,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   route("GET", "/api/procs/:proc/pages/:id/routines", readRoutines);
   route("GET", "/api/procs/:proc/routines", readRoutines);
+  route("GET", "/api/procs/:proc/flows", async (req, res, { params, query }) => {
+    const post = postOf(res, params.proc);
+    if (post) await askOr(res, "POST", "/flows/read", { post, agent: state.sessions[post].agent, page: query.get("page"), routine: query.get("flow")?.replace(/^rt:/, "") });
+  });
+  route("POST", "/api/procs/:proc/flows", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (post) await askOr(res, "POST", "/flows/write", { post, agent: state.sessions[post].agent, write: await readBody(req) });
+  });
   const writeRoutine = async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
@@ -3757,6 +3768,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   });
   const pipelines = createPipelines({
     state, storage: store.storage, threads: runThreads,
+    execute: routineRunner.execute,
+    clean: (v) => gate.settings().redact === false ? maskHandedDeep(v) : redactDeep(v),
+    contact: (body) => ask("POST", "/flows/step", body, 30e3),
+    confirm: (body) => ask("POST", "/flows/admit", body, 15e3),
+    async allow(r, cwd) {
+      const { commands } = gate.settings();
+      if (commands.post === false || (runStage(r).script && commands.routine === false)) throw Error("The machine disabled commands for the step.");
+      // The same no-folder execution as page_routine.run below. No server
+      // path or worktree, and the run thread never gets a checkout of home.
+      if (r.root === "" && r.workspace === "flows" && r.pipeline?.startsWith("routine:") && runStage(r).script && !runStage(r).worktree && cwd === os.homedir()) return;
+      const refused = await gate.pathRefusal(cwd);
+      if (refused) throw Error(typeof refused === "string" ? refused : refused.error);
+    },
     fileAt: (f) => [fileOf(state, f.id)?.stored && store.files.path(fileOf(state, f.id).stored), f.path].find((p) => p && fs.existsSync(p)) || null,
     start: (args) => commands["post.start"](args),
     deliver: (args, pending) => commands["post.deliver"](args, null, {}, pending),
@@ -3764,7 +3788,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (state.outbox.some((o) => o.post === post && o.mid === mid && !o.delivered)) commit({ t: "message.drop", post, mids: [mid] });
     },
     stop: (post) => commands["post.stop"]({ post }),
-    going: (post) => goingNow(state.sessions[post]),
+    going: (post, transientOnly) => goingNow(state.sessions[post], transientOnly),
     // One over ACP goes by the registry's id for it, which is gone from here once that's removed.
     harness: (id) => (!state.agents[id] || (state.agents[id].kind === "acp" && !rtOfAgent(id)) ? "" : harnessOf({ ...state.agents[id], acp: rtOfAgent(id)?.acpInfo?.() })),
     modes: startModesOf,
@@ -3787,8 +3811,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       log(`pipelines: ${e.message}`);
     }
   }, Number(process.env.AGENTBOOK_PIPELINES_TICK_MS || 15e3)).unref();
-  reads["read.pipelines"] = (args) => pipelines.read(args).catch((e) => no(409, e.message));
-  commands["post.pipeline"] = (args, c) => pipelines.command(args, c.by).catch((e) => no(409, e.message));
+  reads["read.pipelines"] = (args, c) => pipelines.read(args, c?.historyAllowed).catch((e) => no(409, e.message));
+  commands["post.pipeline"] = (args, c, _from, before) => pipelines.command(args, c.by, before).catch((e) => no(409, e.message));
   commands["workspace.forget"] = ({ workspace }) => {
     pipelines.forget("workspace", workspace);
     return {};
@@ -6373,11 +6397,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return gatewayError(e, d);
     }
   };
-  reads["read.agent_routine"] = async ({ agent, job, offset = 0 }) => {
+  reads["read.agent_routine"] = async ({ agent, job, offset = 0, occurrence, history, before = "" }) => {
     const d = routinesDriver(agent);
     if (!d) return no(404, "No such agent");
     try {
-      return (await d.routines.get(agent, job, { offset: Math.max(0, Number(offset) || 0) })) ?? no(404, "No such routine");
+      offset = Math.max(0, Math.floor(Number(offset) || 0));
+      const page = await d.routines.get(agent, job, { offset, brief: !!history }) as { routine?: { source?: string }; runs: { id: string; at: string }[] };
+      if (!page) return no(404, "No such routine");
+      const source = page.routine?.source;
+      if (history && history !== source) return no(409, "Source changed. Reload Flows.");
+      if (!source || !Array.isArray(page.runs)) return page;
+      const x = providerRuns.page(source, job, offset, page, history ? before : undefined);
+      if (history) return { runs: x.runs, total: x.total, available: x.available, more: x.more, next: x.next, error: x.error, bytes: x.bytes };
+      return { ...x, ...(occurrence ? { selected: providerRuns.get(source, job, occurrence) } : {}) };
     } catch (e) {
       return gatewayError(e, d);
     }
@@ -6554,7 +6586,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   commands["post.run_stop"] = async (args) => codeRuns.stop(args);
   // A routine for no page and no thread runs its commands in the home folder.
-  commands["page_routine.run"] = async (args) => routineRunner.execute({ ...args, root: args.root || os.homedir() });
+  commands["page_routine.run"] = async (args) => {
+    const root = args.root || os.homedir();
+    if (!args.worktree) return routineRunner.execute({ ...args, root });
+    if (!args.root || !args.visit || args.live || args.check) return no(400, "Choose a Git checkout for the run.");
+    return pipelines.withCodeTree(root, args.rid, args.visit, (cwd) => routineRunner.execute({ ...args, root: cwd }));
+  };
   // A thread's terminal, opened (or the one it has).
   commands["term.lease"] = async ({ tid }) => (terminals.renew(tid) ? {} : no(404, "No such terminal"));
   commands["term.open"] = async ({ tid, post, cols, rows }) => {
@@ -6644,6 +6681,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // `from.peer`: it came from another machine of its person's page (linked: server/mesh.ts), not its own server's;
   // `from.machine`: that machine's id on the relay; `from.url`: that page's address.
   async function onCommand(c, from: Partial<From> = {}) {
+    // Keep the decision that was pending on arrival. Never put local state in
+    // the signed payload, or use a later approval after an asynchronous gate.
+    const before = c.kind === "post.pipeline" ? pipelines.beforePermission(c.args) : undefined;
     const firstKeys = c.kind === "mesh.hubs" ? await firstKeysOf(c.args?.list) : [];
     const refused = await gate.check(c, { owner: owner?.username || null, elsewhere: !!from.peer, from: from.peer ? from : null, firstKeys });
     if (refused) return no(refused.status, `agentbook-cli refused it: ${refused.error}`);
@@ -6658,7 +6698,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!(c.kind === "post.start" && state.launches[String(c.args?.lid || "")])) gate.didntStart(c.cid);
     };
     try {
-      const r = await fn(c.args || {}, c, from);
+      const r = await fn(c.args || {}, c, from, before);
       if (r && typeof r === "object" && "error" in r) didnt();
       return r;
     } catch (e) {

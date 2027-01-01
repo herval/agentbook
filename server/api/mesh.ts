@@ -7,7 +7,7 @@ import { ACCOUNT, pageAts } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { accounts, blobs, commit, log, relay, state, storage, store } from "../core/state.ts";
-import { idHere, ownMachine, recordHere, recordRef, refOf, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core/machines.ts";
+import { idHere, ownMachine, recordHere, recordRef, refOf, sayFlowsBlocked, sayHubs, sayOwnMachine, sayPrimary, upgrade } from "../core/machines.ts";
 import { purgeRecords } from "../purge.ts";
 import { tidyApps } from "./app-data.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
@@ -299,6 +299,19 @@ function dropOthers(): number {
 // Only once you've signed which machines are hubs: until then no record leaves the page it's on, as before.
 const listedHubs = () => gateHubs(ownDevice())?.machines || null;
 const isHub = (m: string) => !!listedHubs()?.includes(m);
+export const historyPath = "/api/cli/mesh/flow-runs";
+export function readsHistory(name: string) {
+  const row = mesh.get(name);
+  return row?.site && row.key && row.machine && isHub(row.machine);
+}
+export async function requestHistory(name: string, body: object) {
+  const row = mesh.get(name);
+  if (!row?.site || !row.key || !row.machine || !isHub(ownMachine())) return;
+  const response = await mesh.peerFetch(row, historyPath, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10e3),
+  });
+  if (response.ok && mesh.get(name)?.key === row.key && isHub(ownMachine())) return response.json();
+}
 // A task from Linear or GitHub ticked or unticked on another page of yours: its issue closes (or opens again) from
 // this one, the hub that runs its connector (or the page it's on, for one that isn't shared), as ticking it here does.
 // Not at once: a page that has its connector too closes it itself, and that comes here soon after, closed, so this one
@@ -319,6 +332,7 @@ const deleted = (kind: string, was: { id: string }) => {
   if (kind === "workspaces") emptied(was as Workspace, forgetPipeline);
 };
 const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs(), marked: marks.took, taken: (kind, id) => kind === "tasks" && tickedThere(id), deleted });
+sayFlowsBlocked(records.flowsBlocked);
 // Agents are held to what they're on (core/acting.ts, as main.ts says) once every hub keeps those lists. What came
 // meanwhile from one that didn't fills them first.
 export const agentsKept = () => {

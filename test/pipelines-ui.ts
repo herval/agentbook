@@ -49,7 +49,7 @@ try {
   };
   const pipelines = "#/people/oscar/pipelines";
   const oldSettings = "#/people/oscar/settings/pipelines";
-  const tab = 'nav[aria-label=Profile] a[href="#/people/oscar/routines"] + a[href="#/people/oscar/pipelines"]';
+  const tab = 'nav[aria-label=Profile] a[href="#/flows"]';
   const desktop = await openTab();
   await desktop.go(pipelines);
   check(await until(() => desktop.js(`!!document.querySelector('.pipes a[href="#/workspaces/new"]')`)), "empty Pipelines links to Add workspace");
@@ -71,12 +71,14 @@ try {
   await desktop.js('document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true, bubbles: true }))');
   assert.ok(await desktop.click("dialog.goto[open] input"));
   await desktop.type("Pipelines");
-  assert.ok(await desktop.click(`.goto-row[href="${pipelines}"]`));
-  check(await until(() => desktop.js(`location.hash === "${pipelines}" && !!document.querySelector(".pipes")`)), "quick search opens the Pipelines profile tab");
+  assert.ok(await desktop.click('.goto-row[href="#/flows"]'));
+  check(await until(() => desktop.js(`location.hash === "#/flows" && !!document.querySelector(".flow-list")`)), "quick search for Pipelines opens Flows");
   await desktop.go("#/people/oscar/settings");
   check(await until(() => desktop.js(`!!document.querySelector(".set-nav") && !document.querySelector(".set-nav").innerText.includes("Pipelines")`)), "no Pipelines entry inside Settings");
-  assert.ok(await desktop.click(tab), "Pipelines immediately follows Routines on the profile");
-  check(await until(() => desktop.js(`location.hash === "${pipelines}" && !!document.querySelector('${tab}.is-on') && !document.querySelector('.set-nav') && document.querySelectorAll(".pw-item").length === 2`)), "the profile tab lists both workspaces without a Settings panel");
+  assert.ok(await desktop.click(tab), "One Flows link on the profile");
+  check(await until(() => desktop.js(`location.hash === "#/flows" && !document.querySelector('.set-nav') && document.querySelectorAll(".flow-entry").length === 2`)), "Flows lists both workspaces");
+  await desktop.go(pipelines);
+  assert.ok(await until(() => desktop.js('document.querySelectorAll(".pw-item").length === 2')), "An old Pipelines link still opens both imports");
   check((await desktop.js(`[...document.querySelectorAll(".pw-item .pw-where-at")].map((x) => x.innerText).sort().join()`)) === "Review,Website", "each says which workspace it's in", String(await text(desktop, ".pw-item .pw-where-at")));
   await desktop.shot("profile-pipelines");
   const choose = (id: string) => desktop.js(`(() => {
@@ -85,13 +87,13 @@ try {
     picker.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await choose(second.id);
-  check(await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 1 && document.querySelector(".pw-item h2 a")?.href.endsWith("pipeline=${theirs.id}")`)), "workspace filter keeps same-named pipelines distinct");
+  check(await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 1 && document.querySelector(".pw-item h2 a")?.href.endsWith("pipeline:${theirs.id}")`)), "workspace filter keeps same-named pipelines distinct");
   await choose(ws.id);
-  assert.ok(await until(() => desktop.js(`document.querySelector(".pw-item h2 a")?.href.endsWith("pipeline=${mine.id}")`)));
+  assert.ok(await until(() => desktop.js(`document.querySelector(".pw-item h2 a")?.href.endsWith("pipeline:${mine.id}")`)));
   check((await row(desktop, ".pw-item")) === "Start > Inspect the diff > Verify findings > Review > Write the report" && !(await text(desktop, ".pw-last")), "a pipeline on the list has its row, and nothing about a run yet", await row(desktop, ".pw-item"));
   assert.ok(await desktop.click(".pw-item h2 a"), "Pipeline");
   check(await until(async () => (await row(desktop, ".pw-line--edit")) === "Start > Inspect the diff > Verify findings > Review > Write the report"), "and opens on it", await row(desktop, ".pw-line--edit"));
-  check((await text(desktop, ".crumbs")) === "Pipelines / Review" && !(await desktop.js(`!!document.querySelector('nav[aria-label=Profile]')`)), "on a page of its own", String(await text(desktop, ".crumbs")));
+  check((await text(desktop, ".crumbs")) === "Flows / Review" && !(await desktop.js(`!!document.querySelector('nav[aria-label=Profile]')`)), "on a page of its own", String(await text(desktop, ".crumbs")));
   await desktop.shot("profile-pipeline");
   assert.ok(await desktop.click('[data-step="verify"]'), "Select the second step");
   check(await until(() => desktop.js(`document.querySelector('[data-f="prompt"]').value.includes('Trace a reproducible example')`)), "the form follows the selection");
@@ -138,8 +140,8 @@ try {
   const phone = await openTab(cookie, 390, 844);
   await phone.go("#/people/oscar/routines");
   assert.ok(await phone.click(".top-you"));
-  assert.ok(await phone.click('.drawer--left [data-nav="routines"] + [data-nav="pipelines"] a'), "Pipelines immediately follows Routines on the phone menu");
-  check(await until(() => phone.js(`location.hash === "${pipelines}" && !!document.querySelector('${tab}.is-on') && document.querySelectorAll(".pw-item").length === 2`)), "the phone menu opens the same tab", String(await phone.js(`location.hash + " " + !!document.querySelector('${tab}') + " " + !!document.querySelector('${tab}.is-on') + " " + document.querySelector(".pipes")?.innerText`)));
+  assert.ok(await phone.click('.drawer--left [data-nav="flows"] a'), "Flows on the phone menu");
+  check(await until(() => phone.js(`location.hash === "#/flows" && document.querySelectorAll(".flow-entry").length === 2`)), "the phone menu opens the same library", String(await phone.js("location.hash")));
   await phone.shot("profile-pipelines-phone");
   await phone.go(hash.replace(pipelines, oldSettings));
   check(await until(() => phone.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('.pipe-decision')`)), "old Settings links preserve the exact approval");
@@ -194,7 +196,7 @@ try {
   // Links from before agentbook kept pipelines say which file it is, here one with a +, # and & in its path.
   const byPath = (file: string, at: string) => phone.go(`${pipelines}?workspace=${second.id}&machine=work&folder=${at}&path=${encodeURIComponent(file)}`);
   await byPath(theirs.path, "gone");
-  check(await until(() => phone.js(`location.hash.includes("pipeline=${theirs.id}") && !!document.querySelector(".pw-editor")`)), "an old link opens what was imported from that file", String(await phone.js("location.hash")));
+  check(await until(() => phone.js(`location.hash.includes("pipeline:${theirs.id}") && !!document.querySelector(".pw-editor")`)), "an old link opens what was imported from that file", String(await phone.js("location.hash")));
   await byPath("factory.yaml", "gone");
   check(await until(async () => (await text(phone, ".pipe-blank")) === "Not imported yet. factory.yaml"), "or says that nothing was", String(await text(phone, ".pipe-blank")));
   await desktop.cdp("Page.bringToFront");
@@ -280,8 +282,21 @@ try {
   const byItself = await until(async () => (await req("GET", "/api/pipeline-runs?machine=work", { cookie })).runs?.find((r) => r.automation && r.post));
   assert.ok(byItself, "A scheduled run");
   assert.equal((await reportOn(byItself.post, byItself.id, "gather", 1)).status, 200);
-  // Skipped while that one waits.
+  // A due start supersedes a waiting approval, even with the feed off.
+  assert.equal((await req("POST", `/api/pipelines/${daily.id}/feed`, { cookie, body: { on: false } })).status, 200);
   await overdue("2026-01-06T09:00:00.000Z");
+  const scheduled = async () => (await req("GET", "/api/pipeline-runs?machine=work", { cookie })).runs.filter((r) => r.automation);
+  const successor = await until(async () => (await scheduled()).find((r) => r.id !== byItself.id && r.post));
+  assert.ok(successor, "A waiting approval is replaced");
+  const alerts = async () => ((await req("GET", "/api/q/side", { cookie })).data?.added || []).filter((x) => x.kind === "news" && x.id === successor.thread && x.text.includes("replaced"));
+  check(await until(async () => (await alerts()).length === 1, 5000), "one alert before the replacement asks, even when muted");
+  await phone.go("#/threads/" + byItself.thread);
+  check(await until(() => phone.js(`document.querySelector('.pw-note a')?.hash.split("?")[0] === "#/threads/${successor.thread}" && !document.querySelector(".pw-ask")`), 5000), "a replaced run links to the next one with no old approval", String(await phone.js("document.querySelector('.pw-convo')?.innerText")));
+  // Still working at the next tick. Skip until the worker finishes.
+  await overdue("2026-01-06T09:30:00.000Z");
+  check((await scheduled()).length === 2, "a running step is never replaced");
+  assert.equal((await reportOn(successor.post, successor.id, "gather", 1)).status, 200);
+  check(await until(async () => (await alerts()).some((x) => x.text.includes("Needs you")), 5000), "the same alert gains the approval state");
   await phone.cdp("Page.bringToFront");
   await phone.go(digestHash);
   assert.ok(await phone.click('.pw-line--edit [data-step=""]'), "Start on a phone");
@@ -290,9 +305,9 @@ try {
   assert.ok(await phone.click(".pw-starts a.btn"), "The run it waited for");
   check(await until(() => phone.js(`location.hash.startsWith("#/threads/") && document.querySelector(".post")?.innerText.includes("Publish the digest?")`)), "with a link to the run it waited for", String(await phone.js("location.hash")));
   // Its old page.
-  earlier(db, byItself.id);
+  earlier(db, successor.id);
   await phone.go(wide + "&view=runs");
-  check(await until(() => phone.js(`[...document.querySelectorAll(".pipe-row")].filter((r) => r.innerText.includes("Scheduled")).map((r) => r.querySelector("strong").innerText).join() === "Daily digest"`)), "Runs says which one a schedule started");
+  check(await until(() => phone.js(`[...document.querySelectorAll(".pipe-row")].filter((r) => r.innerText.includes("Scheduled")).map((r) => r.querySelector("strong").innerText).join() === "Daily digest,Daily digest"`)), "Runs says which one a schedule started");
   await phone.shot("pipeline-schedule-runs-phone");
   assert.ok(await phone.click(".pipe-row"), "The scheduled run");
   check(await until(() => phone.js(`document.querySelector(".pipe-heading .pipe-meta")?.innerText.includes("Scheduled") && document.querySelector(".pipe-decision")?.innerText.includes("Publish the digest?") && !document.querySelector(".pipe-start")`)), "and so does the run, which waits on your OK as any other");
@@ -312,7 +327,7 @@ try {
   const missed = `${pipelines}?${query}&pipeline=${daily.id}`;
   await desktop.cdp("Page.bringToFront");
   await desktop.go("#/");
-  const need = `[...document.querySelectorAll(".rail-need-row")].find((r) => r.innerText.includes("Pipeline didn't start"))`;
+  const need = `[...document.querySelectorAll(".rail-need-row")].find((r) => r.innerText.includes("Flow didn’t start"))`;
   check(await until(() => desktop.js(`${need}?.innerText.includes("Daily digest") && ${need}.innerText.includes(${JSON.stringify(broken)}) && ${need}.hash === ${JSON.stringify(missed)}`)), "Needs you has the start that didn't happen, with a link to the pipeline", String(await desktop.js(`document.querySelector(".rail-need-row")?.outerHTML.slice(0, 900)`)));
   await desktop.shot("pipeline-schedule-needs");
   await overdue("2026-01-08T09:00:00.000Z");
@@ -324,7 +339,7 @@ try {
   const from = `${missed.split("&pipeline=")[0]}&path=${encodeURIComponent(daily.path)}`;
   check(await until(() => desktop.js(`${need}?.innerText.includes("Daily digest") && ${need}.innerText.includes(${JSON.stringify(again)}) && ${need}.hash === ${JSON.stringify(from)}`)), "Needs you has a schedule from before that, and what to do", String(await desktop.js(`document.querySelector(".rail-need-row")?.outerHTML.slice(0, 900)`)));
   await desktop.js(`${need}.click()`);
-  check(await until(() => desktop.js(`location.hash.includes("pipeline=${daily.id}") && !!document.querySelector(".pw-editor")`)), "which opens the pipeline that was imported from that file", String(await desktop.js("location.hash")));
+  check(await until(() => desktop.js(`location.hash.includes("pipeline:${daily.id}") && !!document.querySelector(".pw-editor")`)), "which opens the pipeline that was imported from that file", String(await desktop.js("location.hash")));
   assert.ok(await desktop.click('.pw-line--edit [data-step=""]'), "Start once more");
   assert.ok(await desktop.click(".pw-starts .pipe-switch"), "On again");
   check(await until(async () => (await under(desktop, "")) === words9), "where the schedule is turned on again", await panel(desktop));
@@ -334,7 +349,7 @@ try {
   assert.equal((await req("POST", `/api/threads/${encodeURIComponent(byItself.thread)}/read`, { cookie, body: {} })).status, 200);
   await schedule({ last: { at: "2026-01-09T09:00:00.000Z", run: "none" } });
   assert.ok(await until(() => desktop.js(`(() => { const all = ${need} && [...document.querySelectorAll("button, a")].find((b) => b.innerText.trim() === "Open Inbox"); all?.click(); return !!all; })()`)), "Open Inbox");
-  check(await until(() => desktop.js(`(() => { const card = document.querySelector(".inbox-card--top"); return card?.innerText.includes("Pipeline didn't start") && card.innerText.includes(${JSON.stringify(broken)}) && card.querySelector(".inbox-card-dock a")?.innerText.trim() === "Open pipeline" && card.querySelector(".inbox-card-dock a").hash === ${JSON.stringify(missed)}; })()`)), "the Inbox has a start that didn't happen too", String(await desktop.js("location.hash + ' ' + (document.querySelector('.inbox-card--top')?.innerText || document.body.innerText).slice(0, 600)")));
+  check(await until(() => desktop.js(`(() => { const card = document.querySelector(".inbox-card--top"); return card?.innerText.includes("Flow didn’t start") && card.innerText.includes(${JSON.stringify(broken)}) && card.querySelector(".inbox-card-dock a")?.innerText.trim() === "Open flow" && card.querySelector(".inbox-card-dock a").hash === ${JSON.stringify(missed)}; })()`)), "the Inbox has a start that didn't happen too", String(await desktop.js("location.hash + ' ' + (document.querySelector('.inbox-card--top')?.innerText || document.body.innerText).slice(0, 600)")));
   await desktop.shot("pipeline-schedule-inbox");
   // Deleted, and no machine starts any more.
   await phone.cdp("Page.bringToFront");

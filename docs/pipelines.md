@@ -2,12 +2,12 @@
 
 A pipeline is a row of steps, each done by one of your agents, with approvals where you want a look before the work goes on. agentbook keeps your pipelines in its database, each with its [versions](#versions). You make one on the page, or [import](#import-one-from-a-repository) one from a repository. A run of one is a single thread.
 
-Open **Pipelines** next to **Routines** on your profile or in the phone menu, or press **⌘K** or **Ctrl+K** and search for **Pipelines**. Each pipeline is there once, however many of your machines have its workspace, as its row of steps, with how the last run went. The list comes from the database: it reads no repository, asks no machine, and is there with all of them off. **Runs** lists the runs of all of them, newest updates first. Pick a workspace to narrow either list.
+Open [Flows](flows.md) in the sidebar or search for **Flows**. Each saved pipeline appears once, however many machines have the workspace. Select a workspace to narrow the list. **Import** reads definitions from connected repositories. **Runs** includes the history held by each machine.
 
 ## Run one
 
 1. Press **Run** on a pipeline, type what to work on and press **Start**. The dialog names the steps with Full access, and lets you pick the machine where the workspace is on several. The machine must be online and have an active agent for each step.
-2. The run is one thread, on your feed like any other: named after the pipeline and titled with the first line you typed. The pipeline's row is on the card and at the top of the thread, on a phone too. The step at work has a ring, one that's done a check, one that waits for you a hand. The row is saved with the thread, so it shows with the machine off as well.
+2. The run has one thread, named after the pipeline and titled with the first line you typed. **Post to feed** controls feed visibility. The row at the top of the thread marks the running step with a ring, completed steps with checks and approvals with a hand. The row stays visible while the machine is offline.
 3. Under the row is the run's conversation: what you typed, each step's result with its files, what you decided, and what failed.
 4. Each step works in a thread of its own, under the run's. Press a step's face to read that thread, the step's instructions included.
 5. At an approval the run asks you on its thread, so the question is on your bell, in **Needs you** and on your phone.
@@ -32,7 +32,7 @@ A run counts as one start toward [`starts_per_hour`](machines.md#the-gate), howe
 
 ## Make or change a pipeline
 
-Press **New pipeline** on the list, or the name of one that's there. A new one needs a workspace with a folder on one of your machines, whose agents its steps go to. The machine can be off while you change and save one.
+For a new definition, use [Flows → New](flows.md#make-a-flow). Open an existing pipeline in **Flows** to edit the saved versions, agents and machine schedules. You can work on a saved definition while the machine is offline.
 
 - The row is at the top. A **+** on an arrow adds a step or an approval. An approval belongs to the step before it and holds for all of that step's routes, so an arrow that is one of several routes takes only a step. When several routes go to the same step they share an arrow, and a step added there is on all of them. An open lock marks a step with Full access.
 - Under the row is the step you picked: its instructions on the left, and on the right who does it, with the agent, model, effort and access, and where it goes next. A step with several routes needs a condition on each.
@@ -157,7 +157,7 @@ An imported schedule starts nothing until you turn its switch on, under **Start*
 - Each start runs that version: its steps, workers, input and times. No commit changes any of it, and no other agent or person can.
 - **Save**, **Update** and **Use** sign the version that's in use then for each machine that has a schedule of the pipeline on. A machine that's off, or lacks an agent for a step, goes on with the version before. The page says so as it happens, and **Start** says **on v3** there, with **Use v4** beside it.
 - A schedule the new version no longer has is turned off with it.
-- A start is skipped while an earlier run of the same schedule is still open, for instance waiting for your approval.
+- An earlier run working on the same schedule and target blocks another start. If the earlier run is waiting for approval, a successful start replaces the waiting run and sends one notification. Failure to start leaves the old approval open. See [Runs, feed and approvals](flows.md#runs-feed-and-approvals).
 - However many starts a machine missed while it was off or asleep, it makes up for them with one.
 - A start that can't be, because an agent is gone for instance, says why in **Needs you**, once. The schedule stays on.
 - A start whose folder is missing, for instance on an unplugged drive, waits until the folder is back. **Needs you** names the folder until then.

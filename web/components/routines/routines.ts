@@ -1,3 +1,5 @@
+import { providerJobs, providerKey } from "../../../plugin/shared/flow-providers.ts";
+import { uuidv7 } from "../../../plugin/shared/ids.ts";
 // Routines: everything that runs on a schedule. One list: agentbook's routines
 // (data.routines), each linked to the agents, pages and threads it's for, and what the agents run on their own
 // schedules (claude.ai routines and loops, Codex automations, OpenClaw cron jobs), read from their drivers, each once
@@ -7,6 +9,7 @@
 import { create } from "zustand";
 import { fromNow, inactiveAgent, pad2, scheduleWords } from "../../lib/agents.ts";
 import { getJSON, post } from "../../lib/api.ts";
+import { jobHref, routineHref } from "../../lib/route.ts";
 import { reloadFeed } from "../../lib/feed.ts";
 import { firstLine, plural } from "../../lib/format.ts";
 import { agentOf, getApp, threadRow } from "../../lib/store.ts";
@@ -47,12 +50,11 @@ export const routineAgent = (r: Pick<RoutineRow, "kind" | "agent" | "thread" | "
 export const shortPath = (p: string | null | undefined) => (p || "").replace(getApp().data?.home || /^$/, "~");
 export const capFirst = (t: string | null | undefined) => String(t || "").replace(/^./, (c) => c.toUpperCase());
 export const routineWhereUrl = (id: string, job = "") => `/api/agents/${encodeURIComponent(id)}/routines${job ? `/${encodeURIComponent(job)}` : ""}`;
-// Routines is your profile's Routines tab (#/people/<you>/routines). #/routines, its old address, forwards there.
-export const routinesHref = () => `#/people/${encodeURIComponent(getApp().me?.username || "")}/routines`;
+// New links and the old #/routines shortcut both open the Flows library.
+export const routinesHref = () => "#/flows";
 
-// An agent's routine opens its page; a loop opens the post it runs in; one of agentbook's that it runs, its page on
-// Routines.
-export const agentRoutineHref = (agentId: string, job: string) => `#/agents/${encodeURIComponent(agentId)}/routines/${encodeURIComponent(job)}`;
+// A loop opens the post it runs in. A schedule opens the corresponding flow.
+export const agentRoutineHref = jobHref;
 export const routineLink = (agentId: string, r: Pick<AgentCron, "group" | "post" | "url" | "id">) => (r.group === "loop" && r.post ? `#/threads/${encodeURIComponent(r.post)}` : (r.group === "loop" || r.group === "agentbook") && r.url ? r.url : agentRoutineHref(agentId, r.id));
 // A one-off that has run: OpenClaw keeps an "at" job once it ran, switched off, so it isn't paused but done.
 export const ranOnce = (r: Pick<AgentCron, "schedule" | "enabled" | "last">) => r.schedule?.kind === "at" && !r.enabled && !!r.last;
@@ -109,12 +111,14 @@ export interface RoutineListRow {
   archived?: { at: string; by: By | null; page?: string; note?: string } | null;
   r?: RoutineRow;
   ext?: boolean;
+  job?: AgentCron;
+  actor?: string;
 }
 // One of agentbook's routines as a row, on Routines or on a page's Routines tab (where that page's own chip goes
 // without saying).
 export const rowOfRoutine = (r: RoutineRow, { page }: { page?: string } = {}): RoutineListRow => ({
   key: `rt:${r.id}`,
-  href: `#/routines/${encodeURIComponent(r.id)}`,
+  href: routineHref(r.id),
   name: r.name,
   what: r.about || (r.every?.kind === "watch" ? watchingWords(r) : r.kind === "agent" ? firstLine(r.prompt) : r.page ? `Keeps ${plural(r.keeps.length, "widget")} up to date` : ""),
   when: capFirst(r.when),
@@ -143,43 +147,34 @@ const rowRank = (x: RoutineListRow) => (x.waiting ? 0 : x.failing ? 1 : x.runnin
 export const byRowRank = (a: RoutineListRow, b: RoutineListRow) => rowRank(a) - rowRank(b) || (a.next || "").localeCompare(b.next || "") || a.name.localeCompare(b.name);
 // Every row of the list, agentbook's and the agents' own, in one shape. A claude.ai routine is its account's, not a
 // machine's: each machine's Claude lists it, with the same id, so it's one row (the first agent that lists it).
-export function routineRows(routines: RoutineRow[], ext: Record<string, AgentCron[]> | null): RoutineListRow[] {
+export function routineRows(routines: RoutineRow[], ext: Record<string, AgentCron[]> | null, history = false): RoutineListRow[] {
   const mine = routines.filter((r) => !r.archived).map((r) => rowOfRoutine(r));
-  const accounts = new Set<string>();
-  // Not OpenClaw's upkeep, nor one-offs that ran (its profile keeps those, folded).
-  const theirs = Object.entries(ext || {}).flatMap(([agentId, list]) =>
-    list
-      .filter((x) => !x.builtin && !ranOnce(x))
-      .filter((x) => {
-        if (x.group !== "cloud") return true;
-        if (accounts.has(x.id)) return false;
-        accounts.add(x.id);
-        return true;
-      })
-      .map((x): RoutineListRow => {
+  const jobs = providerJobs(ext, (agent) => !!agentOf(agent).offline);
+  const theirs = [...jobs.values()].filter(({ job }) => !job.builtin && (history || (!job.past && !ranOnce(job))))
+      .map(({ agent: agentId, job: x }): RoutineListRow => {
         // Where it lives: Claude Code's /loop, the Claude app (its Cowork tasks), or its runtime's own scheduler
         // (shared/runtimes.ts: "claude.ai", "Codex app").
         const kind = agentOf(agentId).kind;
-        const tag = x.group === "loop" ? "/loop" : x.place?.cowork ? `Claude app${x.place.device ? ` on ${x.place.device}` : ""}` : (isRuntimeId(kind) && RUNTIMES[kind].scheduler) || "";
+        const tag = x.group === "loop" ? "/loop" : x.place?.cowork ? `Claude Desktop${x.place.device ? ` · ${x.place.device}` : ""}` : kind === "openclaw" ? "OpenClaw" : (isRuntimeId(kind) && RUNTIMES[kind].scheduler) || "";
         return {
-          key: `ext:${agentId}:${x.id}`,
+          key: providerKey(agentId, x),
+          job: x, actor: agentId,
           href: routineLink(agentId, x),
           name: x.name,
           what: x.description || extWhat(x),
-          when: capFirst(scheduleWords(x.schedule)),
+          when: x.past ? "History" : capFirst(scheduleWords(x.schedule)),
           next: x.enabled ? x.next : null,
           waiting: false,
           failing: !!x.enabled && x.status === "error", // one paused after it failed is paused
           running: !!x.running,
-          off: !x.enabled,
+          off: !x.enabled && !x.past && !ranOnce(x),
           manual: false,
           last: x.last ? { at: x.last, ok: x.status !== "error" } : null,
           links: [{ kind: "agent", id: agentId }, ...(x.group === "loop" && x.post ? [{ kind: "thread", id: x.post }] : [])],
           tag,
           ext: true,
         };
-      }),
-  );
+      });
   return [...mine, ...theirs].sort(byRowRank);
 }
 // Each: its key, its name, and what it lets through.
@@ -191,10 +186,18 @@ export const RT_FILTERS: [string, string, (x: RoutineListRow) => unknown][] = [
   ["archived", "Archived", (x) => x.archived],
 ];
 // What the agents run on their own: read from each agent's driver, as its profile does.
-export async function loadAgentRoutines() {
-  const agents = (getApp().data?.agents || []).filter((a) => a.routines?.n && a.mine !== false);
-  const lists = await Promise.all(agents.map((a) => getJSON<CronJobs>(routineWhereUrl(a.id)).then((d) => [a.id, d?.routines || []] as const)));
-  setRoutineUi({ ext: Object.fromEntries(lists) });
+let reading: { key: string; done: Promise<void> } | undefined;
+export function loadAgentRoutines() {
+  const owner = getApp().me?.id;
+  const agents = (getApp().data?.agents || []).filter((a) => (a.routines?.n || a.routines?.past) && a.mine !== false);
+  const key = JSON.stringify([owner, ...agents.map((a) => [a.id, a.routines])]);
+  if (reading?.key === key) return reading.done;
+  const done = Promise.all(agents.map((a) => getJSON<CronJobs>(routineWhereUrl(a.id)).then((d) => [a.id, [...(d?.routines || []), ...(d?.past || [])]] as [string, AgentCron[]])))
+    .then((lists) => {
+      if (reading?.key === key && owner === getApp().me?.id) setRoutineUi({ ext: Object.fromEntries(lists) });
+    }).finally(() => { if (reading?.key === key) reading = undefined; });
+  reading = { key, done };
+  return done;
 }
 
 /* ---------- New routine, and changing one ---------- */
@@ -252,29 +255,40 @@ export const routineAgents = () =>
     .filter((a) => a.mine !== false && !a.offline && !inactiveAgent(a) && ROUTINE_KINDS.includes(a.kind))
     .sort((a, b) => ROUTINE_KINDS.indexOf(a.kind) - ROUTINE_KINDS.indexOf(b.kind));
 // The form as it stands: new (linked to the thread or page it was opened from) or one being changed.
-export function openRoutineForm(r: (Partial<RoutineRow> & { id: string }) | null, pre: { thread?: string; page?: string; note?: string; agent?: string; name?: string; prompt?: string } = {}) {
+export function openRoutineForm(r: (Partial<RoutineRow> & { id: string }) | null, pre: { thread?: string; page?: string; note?: string; agent?: string; name?: string; prompt?: string; code?: boolean } = {}) {
   const base = { ...formSchedule(r?.every) };
   if (r) {
     const runsAs = routineAgent(r as RoutineRow);
     return setRoutineUi({ err: "", form: { ...base, rid: r.id, name: r.name, prompt: r.prompt || "", agent: r.runs_as || "", root: r.root || "", links: (r.links || []).filter((l) => !(l.kind === "agent" && l.id === runsAs)), into: r.thread || "", feed: r.feed !== false } });
   }
   const links: RoutineLink[] = [...(pre.thread ? [{ kind: "thread" as const, id: pre.thread }] : []), ...(pre.page ? [{ kind: "page" as const, id: pre.page }] : []), ...(pre.note ? [{ kind: "note" as const, id: pre.note }] : [])];
-  setRoutineUi({ err: "", form: { ...base, kind: "agent", name: pre.name || "", prompt: pre.prompt || "", agent: pre.agent || (pre.thread && threadRow(pre.thread)?.agent) || routineAgents()[0]?.id || "claude", writer: "", root: "", links, into: pre.thread || "", feed: true } });
+  setRoutineUi({ err: "", form: { ...base, kind: pre.code ? "code" : "agent", name: pre.name || "", prompt: pre.prompt || "", agent: pre.agent || (pre.thread && threadRow(pre.thread)?.agent) || routineAgents()[0]?.id || "claude", writer: "", root: "", links, into: pre.thread || "", feed: true } });
 }
 
 /* ---------- what its buttons do ---------- */
 
 export const base = (id: string) => `/api/routines/${encodeURIComponent(id)}`;
-export async function runRoutine(r: Pick<RoutineRow, "id" | "kind" | "page">) {
-  const res = await post(`${base(r.id)}/run`);
-  if (res.ok) toast(r.kind === "code" ? (r.page ? "Running it now. The page shows what it changes in a few seconds." : "Running it now.") : "Started. The run shows on the routine, and in its thread.");
-  bumpRoutines();
-  return res.ok;
+export async function runRoutine(r: Pick<RoutineRow, "id"> & Partial<Pick<RoutineRow, "every" | "generation">>) {
+  const request = uuidv7();
+  const send = () => post<{ queued?: string }>(`${base(r.id)}/run`, { request });
+  const watch = r.every?.kind === "watch";
+  try {
+    // Only a lost reply retries, once, with the original request id. Watch
+    // checks and older pages without idempotent starts never resend.
+    const res = await (r.generation && r.every && !watch ? send().catch(send) : send());
+    if (res.ok) toast(watch ? "Checking…" : res.data?.queued ? `Queued for ${res.data.queued}.` : "Started.");
+    return res.ok;
+  } catch {
+    toast("No reply. Check Runs before starting again.");
+    return false;
+  } finally {
+    bumpRoutines();
+  }
 }
 // Turn it on, or pause it.
 export async function switchRoutine(id: string, on: boolean) {
   const res = await post(`${base(id)}/on`, { on });
-  if (res.ok) toast(on ? "On again." : "Paused. It won't run until you turn it on.");
+  if (res.ok) toast(on ? "Resumed." : "Paused.");
   bumpRoutines();
   return res.ok;
 }
@@ -290,14 +304,14 @@ export async function switchFeed(url: string, on: boolean, name = "") {
 }
 // Whether a thread is a run of a routine, one of agentbook's or a job of its agent's own.
 export const ofRoutine = (s: Thread): boolean => !!((s as ThreadSeen).routine || (s as ThreadSeen).cron);
-// Watch routine or Unwatch routine, on a run of one, on the thread one goes on in and on what a run posted: its words and
+// Show flow posts or Hide flow posts, on a run of one, on the thread one goes on in and on what a run posted: its words and
 // what it does. None on what's no run of yours, nor on a run whose routine isn't here.
 export function watchRoutine(s: Pick<ThreadSeen, "agent" | "cron" | "routine_in" | "runs_post"> & { mine?: boolean; routine?: { id: string; name: string; why?: string } | null }): RoutineSwitch | null {
   const { cron, runs_post: on } = s;
   const of: { id: string; name: string; why?: string } | null | undefined = s.routine_in || s.routine || (cron && { ...cron, why: "cron" });
   if (!of || typeof on !== "boolean" || s.mine === false) return null;
   const url = of.why === "cron" ? routineWhereUrl(s.agent, of.id) : base(of.id);
-  return { label: on ? "Unwatch routine" : "Watch routine", run: () => switchFeed(url, !on, of.name) };
+  return { label: on ? "Hide flow posts" : "Show flow posts", run: () => switchFeed(url, !on, of.name) };
 }
 export type RoutineSwitch = { label: string; run: () => Promise<boolean> };
 // Put a removed one back, as it was.

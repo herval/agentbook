@@ -312,10 +312,25 @@ try {
   check(await until(async () => JSON.stringify(await tab.js(textOf(".wch-line:first-child .wch-pill"))) === JSON.stringify(["every hour"])), "picking one sets it");
   await tab.js(press("Fill in a form instead"));
   check(await until(() => tab.js("!!document.querySelector('.rtf-name') && !document.querySelector('.wch-say')")), "and Fill in a form instead opens the full form");
-  // A thread's Repeat… (#/routines/new?thread=…) opens the full form on the tab, as the old page did.
+  // A thread's Repeat… (#/routines/new?thread=…) opens the same editor as Flows.
   await tab.go("#/feed");
   await tab.go("#/routines/new");
-  check(await until(async () => (await tab.js("location.hash")) === "#/people/oscar/routines" && (await tab.js("!!document.querySelector('.machine-agents .rtf-name')"))), "#/routines/new opens the full form on the tab");
+  check(await until(async () => (await tab.js("location.hash")) === "#/flows/new" && (await tab.js("!!document.querySelector('.flow-edit .pw-title')"))), "#/routines/new opens the Flows editor");
+  await tab.js(press("Watch"));
+  const connector = await until(() => tab.js(`(() => {
+    const s = document.querySelector(".flow-watch select");
+    if (!s?.options[1] || s.options[1].disabled) return false;
+    s.selectedIndex = 1;
+    s.dispatchEvent(new Event("change",{bubbles:true}));
+    return s.value;
+  })()`));
+  check(connector, "Watch lists enabled sources");
+  await tab.js(type(".flow-watch input[aria-label=Search]", "is:pr is:open repo:acme/storefront"));
+  await tab.js(type(".flow-watch .pw-f input", "billing/"));
+  await tab.js(press("Test watch"));
+  const watchResult = await until(() => tab.js("document.querySelector('.flow-watch .flow-match,.flow-watch [role=alert]')?.innerText"));
+  check(/1 match/.test(watchResult || "") && /#31/.test(watchResult || ""), "Testing the watch in a flow previews matching items", watchResult);
+  await tab.shot("flow-watch");
   check(!tab.errors.length, "with no errors on the page", tab.errors);
 } catch (e) {
   failures++;

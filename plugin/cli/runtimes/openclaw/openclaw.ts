@@ -31,6 +31,8 @@
 //   (plugin/openclaw/): each call comes here over agentbook's connection to it, and is answered as its session's
 //   post. Not through the openclaw command, which hears none of the gateway's events.
 
+import { collect } from "../../provider-runs.ts";
+import type { ProviderRuns } from "../../../shared/storage/provider-runs.ts";
 import { textOf } from "../../../shared/text.ts";
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
@@ -205,7 +207,8 @@ interface Row {
   lastRunError?: unknown;
 }
 
-export function createOpenClaw(): Runtime {
+export function createOpenClaw(history?: ProviderRuns, machine = os.hostname()): Runtime {
+  const remember = collect(history);
   let ctx: RuntimeContext = null;
   const log = (line: string) => ctx?.log(line);
   const bin = () => process.env.AGENTBOOK_OPENCLAW_BIN || "openclaw";
@@ -1151,11 +1154,16 @@ export function createOpenClaw(): Runtime {
       reply(key); // the turn before it is over
       se.held = null; // a cron run's prompt, if it had nothing to report
       d.turn++;
-      const cron = m.provenance?.sourceTool === "cron" && m.provenance.sourcePromptPrefix;
-      const text = cron ? `${cron} ${textOf(m.content)}` : forwarded(m) ? null : yoursOf(textOf(m.content), m.provenance);
+      // Forwarded runs carry the prefix separately. Named sessions can keep the whole
+      // [cron:…] prompt in a user message marked internal_system instead.
+      const cron = m.provenance?.sourceTool === "cron";
+      const body = textOf(m.content);
+      const prefix = cron && m.provenance.sourcePromptPrefix;
+      const text = cron ? (prefix ? `${prefix} ${body}` : body) : forwarded(m) ? null : yoursOf(body, m.provenance);
       if (text === null) return; // OpenClaw's own, to its agent
       const job = cronPrompt(text);
       if (job) return void (se.held = { id, job, at }); // until its run has something to say: reply()
+      if (cron) return; // Never copy an unrecognized internal message as the person's words.
       const media = mediaOf(m, seq);
       if (sentHere(key, text)) return;
       if (ANSWER_WORDS.test(text)) return; // agentbook's, sent before it last started, or by its plugin on the gateway
@@ -1866,13 +1874,23 @@ export function createOpenClaw(): Runtime {
   // like memory-core's dreaming, or its backup). A job declared for an agent (oscar's carousel-every-2-days, on tower)
   // is that agent's routine.
   const upkeep = (j) => j.payload?.kind === "heartbeat" || /^(heartbeat|heartbeat-task|skill-collection-review):/.test(j.declarationKey || "") || (!!j.declarationKey && !j.agentId && !j.owner?.agentId);
+  function sourceOf(agent: string) {
+    const url = gatewayHttp();
+    const local = /^(?:127(?:\.\d+){3}|\[::1\]|localhost)$/i.test(url.hostname);
+    // Never include credentials, query parameters or an ephemeral client ID.
+    const gateway = [local ? presenceHost || machine : url.hostname, url.port, url.pathname.replace(/\/+$/, "")];
+    return "oc-" + crypto.createHash("sha256").update(JSON.stringify([gateway, agent])).digest("hex").slice(0, 24);
+  }
   function routineOf(j) {
     const st = j.state || {};
+    const last = st.lastRunAtMs ?? j.lastRunAtMs;
+    const status = st.lastRunStatus ?? st.lastStatus ?? j.lastRunStatus ?? null;
     const d = j.delivery;
+    const agent = agentId(j.effectiveAgentId || j.agentId || (j.sessionKey ? keyAgent(j.sessionKey) : defaultAgent));
     return {
       id: j.id,
       // Whose it is as OpenClaw has it (effectiveAgentId, since 2026.9), or as it works that out.
-      agent: agentId(j.effectiveAgentId || j.agentId || (j.sessionKey ? keyAgent(j.sessionKey) : defaultAgent)),
+      agent, source: sourceOf(agent),
       name: j.displayName || j.name,
       description: j.description || "",
       enabled: j.enabled !== false,
@@ -1884,9 +1902,9 @@ export function createOpenClaw(): Runtime {
       target: j.sessionTarget || "isolated", // a session of its own each run, "main", or "session:<key>"
       delivery: d && d.mode !== "none" ? { mode: d.mode, channel: d.channel || null, to: d.to || null } : null,
       next: j.enabled !== false ? iso(st.nextRunAtMs ?? j.nextRunAtMs) : null,
-      running: iso(st.runningAtMs),
-      last: iso(st.lastRunAtMs ?? j.lastRunAtMs),
-      status: st.lastRunStatus ?? st.lastStatus ?? j.lastRunStatus ?? null, // ok, error, skipped
+      running: last >= st.runningAtMs && ["ok", "error", "skipped"].includes(status) ? null : iso(st.runningAtMs),
+      last: iso(last),
+      status,
       error: st.lastError ?? j.lastRunError ?? null,
       took: st.lastDurationMs ?? null,
       failing: st.consecutiveErrors || 0,
@@ -1895,7 +1913,7 @@ export function createOpenClaw(): Runtime {
   }
   // A run: when, how long, how it went, what it reported, and its session (`post` when that's a post here).
   const runOf = (r) => ({
-    id: r.runId || r.sessionId || `${r.jobId}:${r.ts}`,
+    id: r.runId || `${r.jobId}:${r.runAtMs ?? r.ts}:${r.sessionId || ""}`,
     job: r.jobId,
     at: iso(r.runAtMs ?? r.ts),
     took: r.durationMs ?? null,
@@ -1909,6 +1927,7 @@ export function createOpenClaw(): Runtime {
   });
 
   let jobsError = null;
+  const pastJobs = new Map<string, ReturnType<ProviderRuns["past"]>>();
   async function loadRoutines() {
     jobsAt = Date.now();
     try {
@@ -1921,6 +1940,18 @@ export function createOpenClaw(): Runtime {
       }
       jobsError = null;
       const next = list.map(routineOf);
+      void remember(next, async (job, offset) => {
+        const current = () => jobs?.some((j) => j.id === job.id && j.source === job.source && sourceOf(j.agent) === job.source);
+        if (!current()) throw Error("Gateway changed.");
+        const page = await runsOf({ scope: "job", id: job.id, offset });
+        if (!current()) throw Error("Gateway changed.");
+        return page;
+      });
+      pastJobs.clear();
+      if (history) for (const id of agents.keys()) {
+        const agent = agentId(id);
+        pastJobs.set(agent, history.past(sourceOf(agent), next));
+      }
       if (JSON.stringify(next) === JSON.stringify(jobs)) return;
       jobs = next;
     } catch (e) {
@@ -1939,7 +1970,8 @@ export function createOpenClaw(): Runtime {
     const mine = jobs.filter((j) => j.agent === id && !j.builtin && !(j.schedule?.kind === "at" && !j.enabled && j.last));
     const next = mine.map((j) => j.next).filter(Boolean).sort()[0] || null;
     const last = mine.map((j) => j.last).filter(Boolean).sort().at(-1) || null;
-    return { n: mine.length, paused: mine.filter((j) => !j.enabled).length, failing: mine.filter((j) => j.enabled && j.status === "error").length, failed: failedRoutines(mine), running: mine.filter((j) => j.running).length, next, last };
+    const past = (pastJobs.get(id)?.length || 0) + jobs.filter((j) => j.agent === id && !j.builtin && j.schedule?.kind === "at" && !j.enabled && j.last).length;
+    return { n: mine.length, ...(past && { past }), paused: mine.filter((j) => !j.enabled).length, failing: mine.filter((j) => j.enabled && j.status === "error").length, failed: failedRoutines(mine), running: mine.filter((j) => j.running).length, next, last };
   }
 
   const ownJob = (id, job) => jobs?.find((j) => j.id === job && j.agent === id) || null;
@@ -1957,14 +1989,24 @@ export function createOpenClaw(): Runtime {
   };
   async function routines(id) {
     await fresh();
-    return jobs && { routines: jobs.filter((j) => j.agent === id).map(withThread) };
+    return jobs && { routines: jobs.filter((j) => j.agent === id).map(withThread), past: pastJobs.get(id) || [] };
   }
   // One of them, with its runs, newest first (`offset` for older ones).
   async function routine(id, job, { offset = 0 } = {}) {
     await fresh();
     const j = ownJob(id, job);
-    if (!j) return null;
-    return { routine: withThread(j), ...(await runsOf({ scope: "job", id: job, ...(offset ? { offset } : {}) })) };
+    if (!j) {
+      const past = jobs && pastJobs.get(id)?.find((j) => j.id === job && j.source === sourceOf(id));
+      return past ? { routine: past, runs: [] } : null;
+    }
+    try {
+      const page = await runsOf({ scope: "job", id: job, ...(offset ? { offset } : {}) });
+      if (j.source !== sourceOf(id)) return null;
+      return { routine: withThread(j), ...page };
+    } catch (e) {
+      if (j.source !== sourceOf(id)) return null;
+      return { routine: withThread(j), runs: [], more: false, error: e.message };
+    }
   }
   // A run, from its session's history: the steps it took and what it said, the last of which is its result.
   // OpenClaw lets go of a run's session once the run is over and idle, and its history comes back empty then

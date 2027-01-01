@@ -64,7 +64,7 @@ export function placeName(r: Route, s: AppState): string {
   if (r.name === "myroutine") return d?.routines?.find((x) => x.id === r.id)?.name || "";
   if (r.name === "machine") return r.id || "";
   if (r.name === "worktree") return d ? wipById(r.id)?.title || "" : "";
-  if (r.name === "pipeline") return "Pipelines";
+  if (r.name === "pipeline" || r.name === "flows") return "Flows";
   return GO_SCREENS.find(([k]) => k === r.name)?.[1] || "";
 }
 // Where you are now goes first on the list of where you went (on every change of address, and as ⌘K opens).
@@ -82,12 +82,11 @@ export function rememberPlace() {
 const myTab = (tab: string) => personHref(getApp().me?.username || "", tab);
 // agentbook's own screens: [route, name, icon, href, what else it's called, the line under its name], in the order ⌘K
 // lists its places (goto.ts KIND): threads and routines, artifacts and groups, tasks, worktrees. Your profile's tabs are
-// among them, each saying it's on your profile; Routines is its tab there, where it moved from #/routines.
+// among them. Flows also matches names used by earlier versions.
 // Each: its key, its name, its icon, its address, more words it's found by, and the line under its name.
 export const GO_SCREENS: [string, string, IconName, () => string, string, string?][] = [
   ["feed", "Feed", "home", () => scopeHref("feed"), "home threads"],
-  ["routines", "Routines", "repeat", () => myTab("routines"), "schedules cron loops", "Your profile"],
-  ["pipelines", "Pipelines", "branch", () => myTab("pipelines"), "workflows runs approvals open factory spec", "Your profile"],
+  ["flows", "Flows", "branch", () => "#/flows", "routines pipelines workflows runs approvals schedules cron loops open factory spec"],
   ["artifacts", "Artifacts", "page", () => "#/artifacts", "pages dashboards docs notes documents apps canvases html explainers uploads import"],
   ["groups", "Groups", "group", () => "#/groups", ""],
   ["people", "People", "agents", () => "#/people", "everyone following contacts friends feed"],
@@ -187,7 +186,7 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     add({ key: `task:${t.id}`, kind: "Task", name: t.text, href: taskHref(t), face: <GoIco name="tasks" />, sub: [t.source?.key, firstLine(t.note || "")].filter(Boolean).join(" · "), note: k === "needs" ? NEEDS : k === "live" ? PULSE : t.done ? <span className="muted">done</span> : "", rank: t.done ? RANK.landed : k === "needs" || k === "live" ? RANK.going : RANK.open, at: t.done_at || t.at });
   }
   // Your routines (not the archived ones).
-  for (const r of (data.routines || []).filter((x) => !x.archived)) add({ key: `routine:${r.id}`, kind: "Routine", name: r.name, href: routineHref(r.id), face: <GoIco name="repeat" />, sub: capFirst(r.when), note: r.waiting ? <span className="chip chip--sun">needs your OK</span> : r.live_v && !r.on ? <span className="muted">paused</span> : "", rank: r.live_v && !r.on ? RANK.away : r.waiting ? RANK.going : RANK.open, at: r.last?.at });
+  for (const r of (data.routines || []).filter((x) => !x.archived)) add({ key: `routine:${r.id}`, kind: "Flow", name: r.name, href: routineHref(r.id), face: <GoIco name="repeat" />, sub: capFirst(r.when), note: r.waiting ? <span className="chip chip--sun">needs your OK</span> : r.live_v && !r.on ? <span className="muted">paused</span> : "", rank: r.live_v && !r.on ? RANK.away : r.waiting ? RANK.going : RANK.open, at: r.last?.at });
   for (const m of (data.machines || []).filter((x) => x.mine)) add({ key: `machine:${m.name}`, kind: "Machine", name: m.name, href: machineHref(m.name), face: <GoIco name="laptop" />, note: m.online ? "" : <span className="muted">off</span>, rank: m.online ? RANK.open : RANK.away });
   return out;
 }

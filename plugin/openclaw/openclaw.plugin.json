@@ -49,6 +49,8 @@
       "ab_browser",
       "ab_routine_read",
       "ab_routine_write",
+      "ab_flow_read",
+      "ab_flow_write",
       "ab_note_list",
       "ab_note_read",
       "ab_note_write",

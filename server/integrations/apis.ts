@@ -366,14 +366,20 @@ export function createApis({ connectors, storage, blobs, log }: ApisHost) {
       if (!j || j.owner !== uid) return null;
       return (await waitJob(j.id, ms)) || jobOf(j.id);
     },
+    deciders(uid: string, workspaces: string[]) {
+      return connectors.apiConnectors(uid).filter((c) => c.usable && switchOf(c.settings, "decide") === "on" &&
+        !isLeftOut(c.settings, { via: "agentbook", agent: null, post: null, workspaces }) && connectors.apiConn(uid, c.id).kind.APIS.decide)
+        .map(({ id, name }) => ({ id, name }));
+    },
     // agentbook's own question (watchers, the loop judge): asked of a decide API that's On, `prefer`'s first (a
     // connector's id), then Jev's, then any other. Throws when none is.
-    async decide(uid: string, req: DecideRequest, { prefer = null, post = null }: { prefer?: string | null; post?: string | null } = {}): Promise<Decision & { usd: number; connector: string }> {
-      const on = connectors.apiConnectors(uid).filter((c) => c.usable && switchOf(c.settings, "decide") === "on");
+    async decide(uid: string, req: DecideRequest, { prefer = null, post = null, only, workspaces = [] }: { prefer?: string | null; post?: string | null; only?: string; workspaces?: string[] } = {}): Promise<Decision & { usd: number; connector: string }> {
+      const on = connectors.apiConnectors(uid).filter((c) => c.usable && switchOf(c.settings, "decide") === "on" && (only == null || c.id === only));
+      if (only != null && !on.length) throw err(409, "The selected Decide connector is unavailable.");
       on.sort((a, b) => (b.id === prefer ? 1 : 0) - (a.id === prefer ? 1 : 0) || (b.kind === "jev" ? 1 : 0) - (a.kind === "jev" ? 1 : 0));
       if (!on.length) throw err(409, "No connector has its Decide API on. Switch one on on the Connectors page (Jev, OpenAI or Gemini).");
       const c = on[0];
-      const r = await call(uid, { post, agent: null, workspaces: [], via: "agentbook" }, { api: `${c.id}.decide`, input: req as unknown as Record<string, unknown> });
+      const r = await call(uid, { post, agent: null, workspaces, via: "agentbook" }, { api: `${c.id}.decide`, input: req as unknown as Record<string, unknown> });
       return { ...(r.json as Decision), usd: r.usd || 0, connector: c.id };
     },
     modelsFor,

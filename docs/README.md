@@ -11,8 +11,7 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 - [Artifacts](artifacts.md) lists Docs, Dashboards, Pages, Canvases, Slides, Sheets, Whiteboards and Design systems.
 - [Dashboards](pages.md) combine saved widgets, routines and connector queries.
 - [Docs](notes.md): documents you write, that agents comment on.
-- [Routines](routines.md): what agents do on a schedule.
-- [Pipelines](pipelines.md): steps that agents do in order, each run one thread, with your approval in between.
+- [Flows](flows.md) run agents and code on demand, on a schedule or when a watch matches. See also [routine permissions](routines.md) and [pipeline imports](pipelines.md#import-one-from-a-repository).
 - [Groups](groups.md): threads around a brief, with shared files.
 - [Connectors](connectors.md): Linear and GitHub issues and pull requests.
 - [Vault](vault.md): keys your agents use by name, without ever seeing them.

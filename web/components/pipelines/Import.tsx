@@ -9,11 +9,11 @@ import { endpoint, inRepo, pipelineAt, savedAway, useHere, useReads, useSend } f
 import { follow } from "./Schedules.tsx";
 
 // One of them as it is there now: a pipeline of its own here, or the next version of the one it was imported as.
-export function ImportButton({ workspace, from: { machine, folder, path, id }, done }: { workspace: string; from: Pick<PipelineToImport, "machine" | "folder" | "path" | "id">; done: (all: PipelineWhole) => void }) {
+export function ImportButton({ workspace, from: { machine, folder, path, id, generation }, done }: { workspace: string; from: Pick<PipelineToImport, "machine" | "folder" | "path" | "id" | "generation">; done: (all: PipelineWhole) => void }) {
   const { send, busy, error } = useSend();
   const here = useHere();
   const take = async () => {
-    const all = await send<PipelineWhole>(`${endpoint(workspace)}/import`, { machine, folder, path });
+    const all = await send<PipelineWhole>(`${endpoint(workspace)}/import`, { machine, folder, path, generation });
     if (!all) return;
     await follow(all);
     if (here.current) done(all);
@@ -40,7 +40,7 @@ export function ImportDialog({ workspaces, onClose, done }: { workspaces: Pipeli
   const some = all.filter(({ data }) => data?.found.length);
   const unread = all.flatMap(({ w, data, error }) => [...(error ? [`${w.name} · ${error}`] : []), ...(data?.unread || []).map((x) => `${w.name} · ${x.machine} · ${x.error}`)]);
   return (
-    <Dialog label="Import pipelines" className="pipe-dialog pipe-dialog--wide" open onClose={onClose}>
+    <Dialog label="Import flows" className="pipe-dialog pipe-dialog--wide" open onClose={onClose}>
       <div className="pipe-form">
         <div className="pipe-tools">
           <h2>Import</h2>
@@ -70,7 +70,7 @@ export function ImportDialog({ workspaces, onClose, done }: { workspaces: Pipeli
         {loading && <Loading />}
         {!loading && !some.length && (
           <div className="pipe-blank">
-            <h3>{here.length ? "No pipelines in your repositories." : "No machine online."}</h3>
+            <h3>{here.length ? "No flows in your repositories." : "No machine online."}</h3>
             {here.length > 0 && <>
               <code>.agents/pipelines/&lt;name&gt;/factory.yaml</code>
               <a className="btn" href={FORMAT} target="_blank" rel="noopener noreferrer">Open Factory Spec <Icon name="external" /></a>

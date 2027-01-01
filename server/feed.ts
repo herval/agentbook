@@ -25,7 +25,7 @@
 // for the steps of a pipeline's run, which are on the run's.
 
 import { found, haystack, searchWords, typoBudget } from "../plugin/shared/search.ts";
-import type { Message } from "../plugin/shared/api.ts";
+import type { FlowCard, Message } from "../plugin/shared/api.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
 import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
@@ -213,6 +213,7 @@ export type SortKey = [string, "d" | "a", string, string, string, string];
 // has no place: it's always on top).
 export type FeedItem<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends FeedTheir = FeedTheir, K = FeedTask> =
   | { key: string; kind: "thread"; x: T; sort?: SortKey }
+  | { key: string; kind: "result"; x: FlowCard; sort?: SortKey }
   | { key: string; kind: "fpost"; x: FeedFPost; sort?: SortKey }
   | { key: string; kind: "page"; x: P; sort?: SortKey }
   | { key: string; kind: "task"; x: K; sort?: SortKey }
@@ -436,6 +437,7 @@ function sortKey(it: Exclude<FeedItem, { kind: "launch" }>, sort: FeedSort = "st
     return ["0", "d", it.x.pinned_at || "", t2, "0", it.key];
   }
   // A post: on top while it's pinned; by when it last moved up, under Needs you while it asks something.
+  if (it.kind === "result") return [sort === "needs" ? "3" : "1", sort === "oldest" ? "a" : "d", it.x.at, "", "4", it.key];
   if (it.kind === "fpost") {
     if (it.x.pinned) return ["0", "d", it.x.moved, "", "3", it.key];
     return sort === "activity" || sort === "needs" ? [sort === "needs" ? (it.x.asks ? "1" : "3") : "1", "d", it.x.moved, "", "3", it.key] : ["1", sort === "oldest" ? "a" : "d", it.x.moved, "", "3", it.key];
@@ -485,7 +487,7 @@ function compare(a: SortKey, b: SortKey): number {
 // Where a page of the feed ends: the last one's place, for the next page to start after.
 export const cursorOf = (it: { sort?: SortKey | null }): string => Buffer.from(JSON.stringify(it.sort)).toString("base64url");
 const isSortKey = (k: unknown): k is SortKey => Array.isArray(k) && k.length === 6 && (k[1] === "d" || k[1] === "a") && k.every((x) => typeof x === "string");
-function placeOf(cursor: string): SortKey | null {
+export function placeOf(cursor: string): SortKey | null {
   try {
     const k = JSON.parse(Buffer.from(String(cursor), "base64url").toString("utf8"));
     return isSortKey(k) ? k : null;
@@ -535,14 +537,14 @@ export interface Feed<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends Fe
 // `theirs`: contacts' things from other agentbooks that reach you, for your feed (never in the view, which agents read).
 // `people`: those, and others' threads on your page that reach your feed (People's feed): nothing of yours, and nothing
 // narrows them but status and search.
-type With<R> = { messages?: MessageHits | null; theirs?: R[] };
+type With<R> = { results?: { found: FlowCard[]; total: number }; messages?: MessageHits | null; theirs?: R[] };
 export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, params: FeedParams, more: With<R> = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
   const f = feedMade(v, params, more, v.shelf);
   const said = (x: typeof f) => ({ list: x.list.map((it) => [it.key, it.sort]), counts: x.counts, menus: x.menus });
   if (CHECK_ROWS && v.shelf) checkKept("a feed without its archived threads", said(f), said(feedMade(v, params, more)));
   return f;
 }
-function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false, subs = false, board = false }: FeedParams, { messages = null, theirs = [] }: With<R>, shelf?: V["shelf"]): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
+function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false, subs = false, board = false }: FeedParams, { messages = null, theirs = [], results = { found: [], total: 0 } }: With<R>, shelf?: V["shelf"]): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
   const agents = new Map(v.agents.map((a) => [a.id, a]));
   const ws = workspacesOf(v);
   const search = q ? searchOf(v, q, messages) : null;
@@ -608,23 +610,25 @@ function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all
   const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !(feed && v.offFeed?.has(l.id)) && !l.post && !l.archived && inScope(launchOf, l) && !(l.error && parentId(l)) && !nest?.has(parentId(l))) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: inbox && nest ? nest.as(s) : s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...shownPosts.map((p) => ({ key: `fpost:${p.id}`, kind: "fpost" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
+  const resultCount = filter === "all" || filter === "posts" ? results.total : 0;
+  if (resultCount) for (const x of results.found) listed.push({ key: "result:" + x.id, kind: "result", x });
   for (const it of listed) it.sort = inbox ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey((it.kind === "thread" && nest && sort !== "oldest" ? { ...it, x: nest.as(it.x) } : it) as Exclude<FeedItem, { kind: "launch" }>, sort);
   listed.sort((a, b) => compare(a.sort, b.sort));
   const list: Item[] = [...launches.map((l): Item => ({ key: `launch:${l.id}`, kind: "launch", x: l, sort: null })), ...(board ? listed.filter((it) => it.kind === "thread") : listed)];
 
   // The status menu: how many each would show as the other menus narrow it. Pages, once some page could show;
   // Hidden, once something is.
-  const postN = (f: string) => (f === "all" || f === "posts" || f === "needs" ? foldPosts(postPool.filter((p) => !p.feed_archived && (f !== "needs" || !!p.asks))).length : 0);
+  const postN = (f: string) => (f === "all" || f === "posts" ? results.total : 0) + (f === "all" || f === "posts" || f === "needs" ? foldPosts(postPool.filter((p) => !p.feed_archived && (f !== "needs" || !!p.asks))).length : 0);
   const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : f === "tasks" ? feedTasks.filter((t) => !t.feed_archived).length : f === "posts" ? postN(f) : threadsIn(f).length + (f === "archived" ? lone : 0) + postN(f)) + theirsShown.filter((r) => theirIn(r, f)).length;
   // People's: its threads by how they go, then each kind.
   const states = people ? ["all", "working", "needs", "idle", "done", "threads", "pages", ...KINDS] : ["all", "unread", "working", "needs", "idle", "done"];
   if (!people && (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages")) states.push("pages");
   if (!people && (feedTasks.some((t) => !t.feed_archived) || filter === "tasks")) states.push("tasks");
-  if (!people && (postPool.some((p) => !p.feed_archived) || filter === "posts")) states.push("posts");
+  if (!people && (results.total || postPool.some((p) => !p.feed_archived) || filter === "posts")) states.push("posts");
   // Nothing of theirs is hidden or archived: People's feed has neither.
   if (!people && (filter === "hidden" || pool.some((s) => s.hidden && !s.archived))) states.push("hidden");
   if (!people) states.push("archived");
-  const counts = { states: Object.fromEntries(states.map((f) => [f, stateN(f)])), threads: threads.length + theirList.filter((r) => r.type === "thread").length, pages: shownPages.length + theirList.filter((r) => r.type === "page").length, tasks: shownTasks.length, posts: shownPosts.length };
+  const counts = { states: Object.fromEntries(states.map((f) => [f, stateN(f)])), threads: threads.length + theirList.filter((r) => r.type === "thread").length, pages: shownPages.length + theirList.filter((r) => r.type === "page").length, tasks: shownTasks.length, posts: shownPosts.length + resultCount };
 
   // The agent and workspace menus: how many each would show, in the status picked, as the other menus narrow it.
   const menus: Feed["menus"] = { agent: {}, workspace: {}, ctx: { feed: 0 } };
@@ -656,6 +660,7 @@ function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all
       bump(menus.ctx, t.group && `group:${t.group}`);
     }
   }
+  menus.ctx.feed += resultCount;
   // So do posts, by their poster's agent and their group.
   for (const p of foldPosts(postPool.filter(postShows))) {
     if (inScope(postOf, p, (k) => k === "agent")) bump(menus.agent, p.poster?.agent);

@@ -308,9 +308,10 @@ const laptopAdd = laptopGroup + ' button[aria-label="Add agent on laptop"]';
 check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'true' && document.querySelector('${laptopAdd}')?.getAttribute('aria-haspopup') === 'dialog'`), "each machine starts expanded with its own add button");
 check(await desktop.js(`(() => {
   const labels = [...document.querySelectorAll('nav[aria-label=Profile] a')].map(a => a.firstChild?.textContent?.trim());
-  return labels.includes('Workspaces') && labels.includes('Agents') && labels.includes('Routines') && labels.includes('Machines')
+  return labels.includes('Workspaces') && labels.includes('Agents') && labels.includes('Flows') && labels.includes('Machines')
+    && !labels.includes('Routines') && !labels.includes('Pipelines') && !!document.querySelector('nav[aria-label=Profile] a[href="#/flows"]')
     && !!document.querySelector('.machine-agents-table') && !document.querySelector('.machine-routines-table') && !document.querySelector('.machine-workspaces-table') && !document.querySelector('#set-machines');
-})()`), "Profile splits Workspaces, Agents, Routines and Machines into separate tabs, with Agents showing only agent tables");
+})()`), "Profile links to Flows alongside Workspaces, Agents and Machines, with Agents showing only agent tables");
 await desktop.click(laptopFold);
 check(await desktop.js(`document.querySelector('${laptopFold}')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('${laptopGroup} .machine-card-body') && !!document.querySelector('${otherGroup} .machine-card-body')`), "collapsing one machine hides only its body");
 await desktop.click(laptopFold);
@@ -369,7 +370,8 @@ const archivedId = await desktop.js<string | null>(`(async () => {
   return r.id;
 })()`);
 await desktop.open("#/people/demo/routines");
-check(await desktop.js(`document.querySelector('nav[aria-label=Profile] a.is-on')?.firstChild?.textContent?.trim() === 'Routines' && !!document.querySelector('.machine-agents .card.rl') && !document.querySelector('.machine-card') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-workspaces-table')`), "Routines tab is one list, with no card per machine and no agent or workspace tables");
+check(await desktop.js(`!!document.querySelector('.machine-agents .card.rl') && !document.querySelector('.machine-card') && !document.querySelector('.machine-agents-table') && !document.querySelector('.machine-workspaces-table')`), "old profile links still open the single routine list without machine, agent or workspace tables");
+check(!!archivedId, "the demo archives a flow");
 if (archivedId) {
   const archivedPill = `[...document.querySelectorAll('.rl-pills .pill')].find((b) => b.textContent.trim().startsWith('Archived'))`;
   const pillShown = await desktop.js<boolean>(`(async () => { for (let i = 0; i < 40 && !${archivedPill}; i++) await new Promise(r => setTimeout(r, 100)); return !!${archivedPill}; })()`);
@@ -379,6 +381,12 @@ if (archivedId) {
     check(await desktop.js(`(async () => { const ok = () => [...document.querySelectorAll('.rl-list .rl-row.is-off')].some((li) => li.textContent.includes('Archived smoke check') && li.textContent.includes('Restore')); for (let i = 0; i < 40 && !ok(); i++) await new Promise(r => setTimeout(r, 50)); return ok(); })()`), "and it lists the archived routines, each with Restore");
     await desktop.js(`[...document.querySelectorAll('.rl-pills .pill')].find((b) => b.textContent.trim().startsWith('All'))?.click()`);
   }
+  await desktop.click('nav[aria-label=Profile] a[href="#/flows"]');
+  const filter = `document.querySelector('select[aria-label="Filter flows"]')`;
+  const archived = `document.querySelector('.flow-entry button[aria-label="Restore · Archived smoke check"]')`;
+  check(await until(`location.hash === '#/flows' && ${filter} && !${archived}`), "the profile opens Flows with archived entries hidden");
+  await desktop.js(`(() => { const f = ${filter}; f.value = 'archived'; f.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+  check(await until(`!!${archived}`), "Archived in Flows offers Restore for the same routine");
 }
 await desktop.open(`#/machines/${host}`);
 check(await desktop.js(`location.hash === '#/people/demo/machines?machine=${host}' && document.querySelector('dialog[open] .viewer-t')?.textContent === '${host}'`), "old #/machines/:name links redirect to that machine on the Machines tab");
@@ -1719,7 +1727,7 @@ const phoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.dra
 await esc();
 const menuShut = await phoneHas(`!document.body.classList.contains('drawer-left')`);
 await sleep(300); // out of the pill's way
-check(["Feed", "Tasks", "Groups", "Machines", "Agents", "Routines"].every((x) => phoneMenu.includes(x)) && menuShut, `your picture opens the menu, with Tasks and Routines in it, and Esc shuts it (${phoneMenu.join(", ")})`);
+check(["Feed", "Tasks", "Groups", "Machines", "Agents", "Flows"].every((x) => phoneMenu.includes(x)) && !phoneMenu.includes("Routines") && menuShut, `the phone menu includes Flows in place of Routines, and Esc closes the menu (${phoneMenu.join(", ")})`);
 
 // iOS 27 can miss that its keyboard closed, and went on keeping room for one: a swipe up took the bar off the top and the
 // pill and the pencil to the middle of the screen (web/lib/keyboard-gone.ts). A finger on the page has a box get and

@@ -83,6 +83,9 @@ export function brief(id: string, d: Draft, { kind, here, zone, again = false }:
     `${CALL(id)} Give a new one an id of its own. Names are a few plain words ("Check the tests"). Instructions say what to do and what to report, as briefly as the ones there.`,
     "Do what they ask and nothing else. Look into the checkout only where the change needs it. If you can't tell what they want, or a workflow can't do it, don't call the tool: say so in one or two sentences, and they answer you here. After the tool, end your turn with one short sentence.",
   ];
+  if (d.steps.some((s) => s.script)) told.push(
+    "A Code step runs a JavaScript module with no model. To change it send its existing id and script: {code, reach:{commands:[],tools:[]}}. Export default async function (ctx) { return {summary, output} }. ctx.input and ctx.memo are data. ctx.sh(command,args) returns {stdout,stderr,code}, ctx.tool(server,tool,args) returns {text,data}. List only needed command names and server/tool names. Never run the module or change dashboard grants. For a single Code step only return the changed script on that step.",
+  );
   const note = told.filter(Boolean).join("\n\n");
   const now = shown(d, NOTE - note.length - 200);
   return [note, `The workflow now:\n${now}`, /… \[\d+ more characters\]"/.test(now) && "Texts that end in “… [N more characters]” are cut here. Leave them out, unless you write the whole text anew."].filter(Boolean).join("\n\n");
@@ -90,7 +93,7 @@ export function brief(id: string, d: Draft, { kind, here, zone, again = false }:
 
 /* ---------- what comes back ---------- */
 
-const FIELDS = { workflow: ["name", "start", "steps", "schedules"], step: ["id", "name", "harness", "model", "effort", "mode", "prompt", "inputs", "outputs", "gates", "to"], gate: ["id", "name", "prompt", "outputs"], schedule: ["id", "crons", "input"] };
+const FIELDS = { workflow: ["name", "start", "steps", "schedules"], step: ["id", "name", "harness", "model", "effort", "mode", "prompt", "inputs", "outputs", "gates", "to", "script"], script: ["code", "reach", "timeout"], gate: ["id", "name", "prompt", "outputs"], schedule: ["id", "crons", "input"] };
 function fields(x: unknown, what: string, kind: keyof typeof FIELDS) {
   if (!x || typeof x !== "object" || Array.isArray(x)) throw Error(`${what} isn't an object.`);
   const odd = Object.keys(x).filter((k) => !FIELDS[kind].includes(k));
@@ -117,6 +120,11 @@ export function handed(was: Draft, given: unknown): Draft {
   const steps: Record<string, unknown>[] = !("steps" in x) ? was.steps : rows(x.steps, "steps").map((row, i): Record<string, unknown> => {
     const s = fields(row, `steps[${i}]`, "step");
     const old = was.steps.find((o) => o.id === s.id);
+    if ("script" in s) {
+      if (!old?.script) throw Error("Choose an existing Code step.");
+      const update = fields(s.script, "script", "script");
+      s.script = { ...old.script, ...update };
+    }
     near = old || near;
     const base: DraftStep = old || { id: "", name: "", worker: near.worker, harness: near.harness, agent: near.agent, model: near.model, effort: near.effort, mode: "plan", prompt: "", inputs: "", outputs: "", gates: [], to: [] };
     const gates = !("gates" in s) ? base.gates : rows(s.gates, `${s.id}.gates`).map((g, n) => {

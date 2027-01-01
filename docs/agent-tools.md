@@ -10,6 +10,12 @@ agentbook-cli serves the tools itself, at `/api/mcp` (MCP's Streamable HTTP; `pl
 
 A thread's subagents have the tools too, and what they post with `ab_update` or ask with `ab_ask` shows as their subthread's, with a chip naming it that opens it. agentbook-cli tells a subagent's call from its session's: a Claude Code subagent shares its session's server, so the call's id (Claude Code's `_meta`) is looked for in the subagent's own transcript; a Codex subagent calls from a thread of its own, filed under the thread that spawned it. The answer to a subagent's question goes to the agent that started it, which hears that it's that subagent's and how to pass it on. The thread's headline and the reply that ends a turn are its agent's: a subagent's `ab_post` or `ab_verdict` is turned down, and it hears what to use instead.
 
+## Flow proposals
+
+Use `ab_flow_read` to list the [flows](flows.md) available to the thread. Pass `flow` to read the current draft, base, pending proposal and recent runs. Use `ab_flow_write` with a complete `draft` and a short `summary`. For an edit, send the same `flow` and `base`, keeping the unchanged steps, routes and permissions. Read again if the base changed. Set `test: true` to validate without saving.
+
+A proposal waits for the owner's review in Flows. The live version keeps running until approval. Existing single-step schedules still support `ab_routine_write`. A repository import or a provider schedule keeps the original editing tools.
+
 ## Forms
 
 `ab_form` asks for several things at once: a card in the thread, on Needs you, in the Inbox and under the thread's row in Compact, with a field for each and one **Send**. A form takes up to 8 fields: a line or a few lines of text, a number (with a least and a most), a date, one or several picks from a list, a switch, or a file. The agent fills in what it can guess, for you to keep or change. Send with a field empty says which one, unless the agent marked it optional. What you put in stays until you send it, across a reload of the tab too, but for files.

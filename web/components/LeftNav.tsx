@@ -20,10 +20,12 @@ import { runOf, sidebarAgents, sidebarMachines, sidebarPlaces } from "../lib/sid
 import type { MachineThreads, Place, PlaceKind } from "../lib/sidebar.ts";
 import { threadRow, useApp } from "../lib/store.ts";
 import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
-import { Avatar, ThingFace } from "./Avatar.tsx";
+import { Avatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
-import { waitingRoutines } from "./bar/bell.ts";
+import { openHref, runKey, useOpenFlows } from "../views/flows/open.ts";
+import { useRoutineUi } from "./routines/routines.ts";
+import { flowRunsHref } from "../lib/route.ts";
 import { cleanScope, hasScope } from "./bar/scope.ts";
 import { InstallSidebarLink } from "./InstallApp.tsx";
 import { GrIco, PgIco } from "./tasks/Chips.tsx";
@@ -34,7 +36,7 @@ import { GrIco, PgIco } from "./tasks/Chips.tsx";
 // says which you've opened).
 type Folded = Record<string, boolean>;
 // A phone's menu keeps its own, and starts with every list folded, so the whole menu fits on the screen.
-const PHONE_FOLDED: Folded = { groups: true, artifacts: true, machines: true, agents: true };
+const PHONE_FOLDED: Folded = { flows: true, groups: true, artifacts: true, machines: true, agents: true };
 const useFolded = (phone: boolean): [Folded, (key: string) => void] => {
   const [folded, setFolded] = usePref<Folded>(phone ? "phoneFolded" : "sideFolded", phone ? PHONE_FOLDED : {});
   return [folded, (key) => setFolded({ ...folded, [key]: !folded[key] })];
@@ -133,7 +135,7 @@ export function LeftNav({ phone = false }: { phone?: boolean }) {
   const agents = useAgentsNav(folded, fold);
   const places = usePlacesNav(folded, fold);
   const r = route.name;
-  const waits = waitingRoutines(data).length;
+  const flows = useFlowsNav(folded);
   const trouble = me ? data?.mesh_trouble : null;
   const feedBadge = counts.total ? (
     <span
@@ -160,37 +162,62 @@ export function LeftNav({ phone = false }: { phone?: boolean }) {
       })}
       <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={trouble ? `Not syncing: ${trouble}` : "Your machines, each with its threads that are running or need you"} n={trouble ? <span className="nav-unread-pill nav-unread-pill--sun">!</span> : null} on={r === "machine" || (r === "person" && route.tab === "machines" && route.id === me)} fold="machines" sub={machines} folded={folded} onFold={fold} />
       <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={(r === "person" && route.tab === "agents" && route.id === me) || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
-      {phone && me && (
-        <NavRow
-          k="routines"
-          href={personHref(me, "routines")}
-          ico="repeat"
-          label="Routines"
-          n={waits ? <span className="nav-unread-pill nav-unread-pill--sun" title={`${plural(waits, "routine")} waiting for your OK`}>{waits}</span> : null}
-          on={(r === "person" && route.tab === "routines" && route.id === me) || r === "myroutine"}
-          folded={folded}
-          onFold={fold}
-        />
-      )}
-      {phone && me && (
-        <NavRow k="pipelines" href={personHref(me, "pipelines")} ico="branch" label="Pipelines" on={(r === "person" || r === "pipeline") && route.tab === "pipelines" && route.id === me} folded={folded} onFold={fold} />
-      )}
+      {me && <NavRow k="flows" href="#/flows" ico="branch" label="Flows" on={["flows", "routine", "myroutine", "pipeline"].includes(r) || (r === "person" && route.id === me && ["routines", "pipelines"].includes(route.tab))} n={flows.badge} fold={flows.badge ? "flows" : ""} folded={folded} onFold={fold} sub={flows} />}
       <InstallSidebarLink />
     </ul>
   );
+}
+
+function useFlowsNav(folded: Folded) {
+  const route = useRoute();
+  const runs = useOpenFlows();
+  const here = (x: (typeof runs)[number]) => x.post ? route.name === "session" && route.id === x.post :
+    x.source === "provider" ? route.name === "routine" && route.id === x.agent && route.job === x.item : route.name === "myroutine" && route.id === x.flow && route.open === x.id;
+  const shown = runs.filter((x, i) => (!folded.flows && i < 5) || here(x));
+  const badge = runs.length ? <span className={`nav-unread-pill nav-unread-pill--${runs[0].needs ? "sun" : "blue"}`}>{runs.length}</span> : null;
+  const list = !!shown.length && (
+    <ul className="wip-nav flow-nav" aria-label="Ongoing flows">
+      {shown.map((x) => {
+        const label = x.needs ? "Needs you" : "Running";
+        const name = x.name + (runs.some((other) => other !== x && other.name === x.name) ? ` · ${x.source === "routine" && x.item || "#" + x.id.slice(-5)}` : "");
+        return <li key={runKey(x)}>
+          <a href={openHref(x)} className={here(x) ? "is-on" : undefined} aria-label={`${name}, ${label}`}>
+            {x.kind === "decide" ? <span className="av av--xs flow-code"><Icon name="branch" /></span> : x.kind === "approval" ? <YouAvatar size="av--xs" /> : x.agent ? <Avatar agent={x.agent} size="av--xs" on={x.needs ? "needs" : true} /> : <span className="av av--xs flow-code"><Icon name="code" /></span>}
+            <span className="t">{name}</span>
+            {x.needs && <Icon name="hand" />}
+          </a>
+        </li>;
+      })}
+      {!folded.flows && runs.length > 5 && <li><a className="flow-all" href={flowRunsHref("", "ongoing")}>Show all {runs.length}</a></li>}
+    </ul>
+  );
+  return { list, badge, signal: null };
 }
 
 // Machines' list (sidebarMachines): each machine, opening its card on your Machines tab (someone else's, their
 // profile), and its threads going under it, which its chevron folds away (`machine:<name>` in the folded sections).
 // Folded, it keeps just the thread you're on, and so does the whole list. A machine ends with how many of its threads
 // run, or with none running, how many need you, in yellow; folded, the row counts the machines so.
+function useFlowPosts() {
+  const runs = useApp((s) => s.data?.flow_runs);
+  const ext = useRoutineUi((s) => s.ext);
+  const posts = new Set((runs || []).filter((x) => x.post && !x.offline).map((x) => x.post));
+  for (const jobs of Object.values(ext || {})) for (const job of jobs) {
+    if (job.running && job.post && job.target === "isolated" && job.kind === "agentTurn") posts.add(job.post);
+  }
+  return posts;
+}
+
 function useMachinesNav(folded: Folded, fold: (key: string) => void): NavSub {
   const route = useRoute();
   const me = useApp((s) => s.me?.username || "");
   const data = useApp((s) => s.data);
   const rows = useApp((s) => s.rows);
   const here = useApp((s) => (route.name === "session" ? threadRow(route.id, s) : null)) || null;
-  const all = sidebarMachines(rows, { agents: data?.agents, machines: data?.machines, machine: data?.machine }, { live: (s) => showsAsLive(s), needs: (s) => showsAsNeeds(s), here });
+  const flows = useFlowPosts();
+  const all = sidebarMachines(rows, { agents: data?.agents, machines: data?.machines, machine: data?.machine }, {
+    live: (s) => !flows.has(s.id) && showsAsLive(s), needs: (s) => !flows.has(s.id) && showsAsNeeds(s), here: flows.has(here?.id) ? null : here,
+  });
   const shutAll = !!folded.machines;
   const shown = shutAll ? all.filter((m) => m.threads.some((s) => s.id === here?.id)) : all;
   const row = (m: MachineThreads<Thread>) => {
@@ -291,6 +318,7 @@ const AgentNavName = ({ a }: { a: AgentRow }) => (
 // thread you're on, and the row counts the agents you'd see a solid green dot on.
 function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { holds: boolean } {
   const route = useRoute();
+  const flows = useFlowPosts();
   const all = (useApp((s) => s.data?.agents) || []) as AgentRow[];
   const launches = useApp((s) => s.data?.launches) || [];
   const rows = useApp((s) => s.rows);
@@ -337,7 +365,7 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
         </li>
       );
     const key = `agent:${a.id}`;
-    const open = agentOpenThreads(a, rows);
+    const open = agentOpenThreads(a, rows).filter((s) => !flows.has(s.id) && !flows.has(s.started_from));
     const shut = shutAll || !!folded[key];
     return (
       <Fragment key={a.id}>

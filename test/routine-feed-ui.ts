@@ -2,7 +2,7 @@
 // Whether a routine's runs post to the feed (plugin/shared/routine-feed.ts), whichever agent runs it: one of
 // agentbook's, a Hermes cron job and an OpenClaw one, each switched off and on from its page in Chrome. Off, its runs
 // leave the feed and its counts, but stay on the routine's page and in search, and one that needs you, that you wrote
-// in or that you pinned still shows, with what it started. Watch routine and Unwatch routine on a run do the same. A job of OpenClaw's in a thread you had going hides nothing.
+// in or that you pinned still shows, with what it started. Show flow posts and Hide flow posts on a run do the same. A job of OpenClaw's in a thread you had going hides nothing.
 // One that goes on in a single thread, and what a run posts: test/routine-thread-ui.ts.
 // Run: node test/routine-feed-ui.ts
 import fs from "node:fs";
@@ -92,6 +92,7 @@ const TEST = path.dirname(fileURLToPath(import.meta.url));
 // ---------- three schedulers, one agentbook ----------
 let H: ReturnType<typeof hermesHome>;
 let CLAUDE = "";
+let gateway = "";
 const now = Date.now();
 const cronSays = (job: string, name: string, what: string) => `[cron:${job} ${name}] ${what}\nCurrent time: Saturday, November 7th, 2026 - 2:47 PM (America/Fortaleza)\nReference UTC: 2026-11-07 17:47 UTC`;
 const YOURS = "agent:main:main";
@@ -102,6 +103,7 @@ const t = await start("routine-feed", 7885, 15, (home) => {
   const iso = (ms: number) => new Date(now + ms).toISOString();
   fs.writeFileSync(path.join(H.HERMES_HOME, "cron", "jobs.json"), JSON.stringify({ jobs: [{ id: "water09", name: "Water the plants", prompt: "Remind me to water the plants", schedule: { kind: "cron", expr: "0 9 * * *", display: "0 9 * * *" }, enabled: true, state: "scheduled", deliver: "local", created_at: iso(-86400e3), next_run_at: iso(3600e3), last_run_at: iso(-600e3), last_status: "ok" }], updated_at: iso(0) }));
   const OCDIR = path.join(home, "openclaw");
+  gateway = path.join(OCDIR, "state.json");
   CLAUDE = path.join(home, "fake-claude");
   for (const d of [OCDIR, CLAUDE, path.join(home, "claude")]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(home, "claude", ".claude.json"), JSON.stringify({ projects: { [path.join(home, "dev", "app")]: { hasTrustDialogAccepted: true } } }));
@@ -114,10 +116,22 @@ const t = await start("routine-feed", 7885, 15, (home) => {
         { key: YOURS, sessionId: "s-main", agentId: "main", derivedTitle: "Weather for the trip", createdAt: now - 3600e3, updatedAt: now - 60e3, hasActiveRun: false, messages: [{ role: "user", content: "Check the weather in Lisbon", timestamp: now - 3600e3 }, { role: "assistant", content: [{ type: "text", text: "Sunny." }], timestamp: now - 3500e3 }, { role: "user", content: cronSays("again", "Weather again", "check the weather again"), timestamp: now - 70e3 }, { role: "assistant", content: [{ type: "text", text: "Still sunny." }], timestamp: now - 60e3 }] },
         { key: OC, sessionId: "s-cron-7", agentId: "main", label: "Automation: Daily digest", createdAt: now - 9 * 86400e3, updatedAt: now - 597e3, messages: [{ role: "user", content: cronSays("digest", "Daily digest", "daily digest"), timestamp: now - 600e3 }, { role: "assistant", content: [{ type: "text", text: "Three things happened today." }], timestamp: now - 597e3 }] },
       ],
-      cron: { jobs: [job("digest", "Daily digest", "daily digest", "isolated"), job("again", "Weather again", "check the weather again", `session:${YOURS}`)], runs: [{ ts: now - 597e3, jobId: "digest", action: "finished", status: "ok", summary: "Three things happened today.", sessionKey: OC, sessionId: "s-cron-7", runId: "run-7", runAtMs: now - 600e3, durationMs: 3000 }] },
+      cron: {
+        jobs: [
+          job("digest", "Daily digest", "daily digest", "isolated"),
+          { ...job("again", "Weather again", "check the weather again", `session:${YOURS}`), schedule: { kind: "every", everyMs: 72e3 } },
+          { ...job("once", "Launch reminder", "Check the launch", "isolated"), enabled: false, schedule: { kind: "at", at: iso(-600e3) } },
+        ],
+        runs: [
+          { ts: now - 597e3, jobId: "digest", action: "finished", status: "ok", summary: "Three things happened today.", sessionKey: OC, sessionId: "s-cron-7", runId: "run-7", runAtMs: now - 600e3, durationMs: 3000 },
+          { ts: now - 700e3, jobId: "digest", action: "finished", status: "ok", runId: "run-6", runAtMs: now - 703e3, durationMs: 3000 },
+          { ts: now - 800e3, jobId: "digest", action: "finished", status: "ok", summary: "First report", sessionKey: OC, sessionId: "s-cron-7", runId: "run-5", runAtMs: now - 803e3, durationMs: 3000 },
+          { ts: now - 597e3, jobId: "once", action: "finished", status: "ok", summary: "Launched", runId: "sent", runAtMs: now - 600e3, durationMs: 3000 },
+        ],
+      },
     }),
   );
-  return { AGENTBOOK_MACHINE: "tower", ...H.env, FAKE_CLAUDE_DIR: CLAUDE, CLAUDE_CONFIG_DIR: path.join(home, "claude"), AGENTBOOK_ROUTINES_TICK_MS: "250", AGENTBOOK_OPENCLAW: "1", AGENTBOOK_OPENCLAW_BIN: path.join(TEST, "fake-openclaw.ts"), FAKE_OPENCLAW_DIR: OCDIR, AGENTBOOK_OPENCLAW_SYNC_MS: "300", AGENTBOOK_OPENCLAW_AGENTS_MS: "1500", AGENTBOOK_OPENCLAW_WS_MS: "5000", AGENTBOOK_NEWS_TURN_MS: "10", AGENTBOOK_NEWS_MS: "200" };
+  return { AGENTBOOK_MACHINE: "tower", ...H.env, FAKE_CLAUDE_DIR: CLAUDE, CLAUDE_CONFIG_DIR: path.join(home, "claude"), AGENTBOOK_ROUTINES_TICK_MS: "250", AGENTBOOK_OPENCLAW: "1", AGENTBOOK_OPENCLAW_BIN: path.join(TEST, "fake-openclaw.ts"), FAKE_OPENCLAW_DIR: OCDIR, AGENTBOOK_OPENCLAW_SYNC_MS: "300", AGENTBOOK_OPENCLAW_CRON_MS: "1500", AGENTBOOK_OPENCLAW_AGENTS_MS: "1500", AGENTBOOK_OPENCLAW_WS_MS: "5000", AGENTBOOK_NEWS_TURN_MS: "10", AGENTBOOK_NEWS_MS: "200" };
 });
 try {
   const get = (p: string): Promise<Json> => t.req("GET", p, { cookie: t.cookie });
@@ -165,6 +179,24 @@ try {
 
   // Each switched off on its own page.
   const tab = await t.openTab();
+  await tab.go("#/flows");
+  check(await until(() => tab.js(`[...document.querySelectorAll(".flow-entry")].some(row => row.innerText.includes("Weather again") && row.innerText.includes("Every 72 seconds"))`)), "A provider interval keeps the exact number of seconds");
+  await tab.go("#/flows?view=runs");
+  const occurrences = `Array.from(document.querySelectorAll(".flow-run")).filter(r=>r.querySelector("strong").innerText==="Daily digest")`;
+  check(await until(() => tab.js(`${occurrences}.length === 3 && ${occurrences}.filter(x => x.hash === "#/threads/${enc(OC)}").length === 2`)), "Three OpenClaw checks retain separate rows while both reports open one thread");
+  const past = `document.querySelector('.flow-run[href*="once?run=sent"]')`;
+  check(await until(() => tab.js(`${past}?.innerText.includes("Launched")`)), "An OpenClaw one-off stays in Runs after completion");
+  await tab.shot("flow-provider-runs");
+  const state = JSON.parse(fs.readFileSync(gateway, "utf8"));
+  state.cron.jobs = state.cron.jobs.filter((j) => j.id !== "once");
+  state.cron.runs = state.cron.runs.filter((r) => r.jobId !== "once");
+  fs.writeFileSync(gateway, JSON.stringify(state));
+  check(await until(async () => (await get("/api/agents/openclaw-main/routines")).past?.some((j) => j.id === "once"), 15000), "The same gateway can still read a retired job");
+  await tab.go("#/flows");
+  await tab.go("#/flows?view=runs");
+  check(await until(() => tab.js(`${past}?.innerText.includes("Launched")`)), "Reloaded Runs keeps the result when the provider expires the one-off");
+  await tab.js(`${past}?.click()`);
+  check(await until(() => tab.js(`document.querySelector(".runs")?.innerText.includes("Launched") && !document.querySelector(".rail-card")`)), "A retired job shows evidence without schedule controls");
   const input = `document.querySelector('.rail-card input[aria-label="Post to feed"]')`;
   const flip = async (href: string, want: boolean, shot?: string) => {
     await tab.go(href);
@@ -247,22 +279,18 @@ try {
 
   // Off as you make one, and by an agent.
   await tab.go("#/routines");
-  const button = (words: string) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})`;
-  await until(() => tab.js(`!!${button("New")}`));
-  await tab.js(`${button("New")}?.click()`);
-  await until(() => tab.js(`!!${button("Fill in a form instead")}`));
-  await tab.js(`${button("Fill in a form instead")}?.click()`);
-  const box = `document.querySelector('.rtf-form input[name="feed"]')`;
+  check(await until(() => tab.click('.flow-head a[href="#/flows/new"]')), "New flow");
+  const box = `document.querySelector('.flow-where input[name="feed"]')`;
   check(await until(() => tab.js(`${box}?.checked === true`)), "a new routine's form has the switch, on", String(await tab.js(`document.querySelector("main")?.innerText.slice(0, 600)`)));
-  await tab.click(".rtf-form .rtf-name");
+  await tab.click('.flow-edit [data-f="flow"]');
   await tab.type("Quiet check");
-  await tab.click(".rtf-form .rtf-prompt");
+  await tab.click('.flow-edit [data-f="prompt"]');
   await tab.type("Look at the build.");
   await tab.js(`${box}?.closest("label").click()`);
   await until(() => tab.js(`${box}?.checked === false`));
   await sleep(250);
   await tab.shot("form");
-  await tab.js(`document.querySelector(".rtf-form .rtf-foot .btn--dark")?.click()`);
+  await tab.js(`document.querySelector(".flow-edit .pw-ehead .btn--dark")?.click()`);
   const quiet = await until(async () => ((await get("/api/routines")).routines || []).find((r: Json) => r.name === "Quiet check"));
   check(quiet?.feed === false, "and makes one whose runs stay off", JSON.stringify(quiet)?.slice(0, 300));
   await post(`/api/routines/${rid}`, { prompt: "Summarize the week." });
@@ -274,14 +302,14 @@ try {
 
   // The run's thread says which routine, for one of the agent's own too.
   await tab.go(`#/threads/${HR}`);
-  check(await until(() => tab.js(`!!document.querySelector('.post-head a[href="${pages[1][1]}"]')`)), "a run's thread links to its routine");
+  check(await until(() => tab.js(`!!document.querySelector('.post-head a[href="#/flows/job:${enc(hermes)}/water09"]')`)), "a run's thread links to its routine");
   await tab.go(`#/threads/${enc(R1)}`);
   check(await until(() => tab.js(`!!document.querySelector('.post-head a[href="${pages[0][1]}"]')`)), "agentbook's own too");
 
   // On again, from the same switch.
   for (const [whose, href, run] of pages) check((await flip(href, true)) && (await on(run)), `${whose} switched on again posts to the feed`);
 
-  // The same on any of its runs: Unwatch routine on the feed's card, Watch routine on the run's page and in Chat.
+  // The same on any of its runs: Hide flow posts on the feed's card, Show flow posts on the run's page and in Chat.
   const watch = (id: string) => `document.querySelector('[data-watch-routine="${id}"]')`;
   const says = (id: string, words: string) => until(() => tab.js(`${watch(id)}?.textContent.trim() === ${JSON.stringify(words)}`));
   const toasted = () => tab.js(`[...document.querySelectorAll("[role=status], .toast")].map((x) => x.innerText).join(" ")`);
@@ -293,11 +321,11 @@ try {
   await post("/api/pins", { post: HR2, pinned: true });
   await tab.go("#/");
   await ownTab(R1);
-  check((await says(HR, "Unwatch routine")) && (await says(R1, "Unwatch routine")) && (await says(OC, "Unwatch routine")), "each one's run has Unwatch routine on the feed");
+  check((await says(HR, "Hide flow posts")) && (await says(R1, "Hide flow posts")) && (await says(OC, "Hide flow posts")), "each one's run has Hide flow posts on the feed");
   check(await tab.js(`!${watch(YOURS)} && !!document.querySelector('[data-flag="hidden"]') && !${watch("sess-a")}`), "and no other thread has");
   await tab.js(`${watch(HR)}.scrollIntoView({ block: "center" })`);
   const labels = (id: string) => `[...(${watch(id)}?.closest(".post-acts").querySelectorAll("button, a") || [])].map((x) => x.textContent.trim()).join()`;
-  check((await tab.js(labels(HR))) === "Pin,Unwatch routine,Hide,Archive", "in the place of Watch", String(await tab.js(labels(HR))));
+  check((await tab.js(labels(HR))) === "Pin,Hide flow posts,Hide,Archive", "in the place of Watch", String(await tab.js(labels(HR))));
   check(await tab.js(`!!${watch(HR)}.closest(".post-acts").parentElement.closest("[data-thread], article")?.querySelector('a[href="#/threads/${HR}"]')`), "and the card still opens the thread");
   // Its buttons on one line: how many lines the row they're in has, and that none's words break.
   const lines = (id: string) => `(() => { const b = [...(${watch(id)}?.closest(".post-acts").querySelectorAll("button, a") || [])].map((x) => x.getBoundingClientRect()).filter((r) => r.width); return b.length ? new Set(b.map((r) => Math.round((r.top + r.bottom) / 2 / 8))).size + (Math.max(...b.map((r) => r.height)) > 44 ? 1 : 0) : 0; })()`;
@@ -305,23 +333,23 @@ try {
   await tab.shot("card");
   await tab.js(`${watch(HR)}.click()`);
   check((await until(() => tab.js(`!${watch(HR)}`))) && (await off(HR)), "clicked, the routine's runs leave the feed at once");
-  check(await says(HR2, "Watch routine"), "but one you pinned, which says Watch routine");
+  check(await says(HR2, "Show flow posts"), "but one you pinned, which says Show flow posts");
   check(/Water the plants is off the feed\./.test(String(await toasted())), "the toast names the routine", String(await toasted()));
   await tab.shot("unwatched");
   await tab.js(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Undo")?.click()`);
-  check((await says(HR, "Unwatch routine")) && (await on(HR)), "Undo puts them back on the feed");
+  check((await says(HR, "Hide flow posts")) && (await on(HR)), "Undo puts them back on the feed");
   await post("/api/pins", { post: HR2, pinned: false });
   for (const [whose, run] of [["agentbook's", R1], ["OpenClaw's", OC], ["Hermes's", HR]]) {
     await tab.go(`#/threads/${enc(run)}`);
     if (run === R1) await ownTab(R1);
-    await says(run, "Unwatch routine");
+    await says(run, "Hide flow posts");
     await tab.js(`${watch(run)}?.click()`);
-    check((await says(run, "Watch routine")) && (await off(run)), `${whose} run has the button on its page too, and says which way it goes`);
+    check((await says(run, "Show flow posts")) && (await off(run)), `${whose} run has the button on its page too, and says which way it goes`);
   }
   check((await tab.js(lines(HR))) === 1, "on one line there too", String(await tab.js(lines(HR))));
   await tab.shot("page");
   await tab.js(`${watch(HR)}.click()`);
-  check((await says(HR, "Unwatch routine")) && (await on(HR)), "and Watch routine there posts them again");
+  check((await says(HR, "Hide flow posts")) && (await on(HR)), "and Show flow posts there posts them again");
   check((await get(`/api/agents/${hermes}/routines/water09`)).feed === true && (await get(`/api/routines/${rid}`)).feed === false, "it's the same setting as the routine's page has");
 
   const phone = await t.openTab(t.cookie, 390, 844);
@@ -370,7 +398,7 @@ try {
   await until(() => wide.js(`!!document.querySelector(".cm-menu button")`));
   await wide.click(".cm-menu button");
   const item = `document.querySelector('[data-chat-do="routine"]')`;
-  check(await until(() => wide.js(`${item}?.textContent.trim() === "Unwatch routine"`)), "Chat has Unwatch routine in a run's menu", String(await wide.js(`document.querySelector(".cm-menu")?.innerText`)));
+  check(await until(() => wide.js(`${item}?.textContent.trim() === "Hide flow posts"`)), "Chat has Hide flow posts in a run's menu", String(await wide.js(`document.querySelector(".cm-menu")?.innerText`)));
   await wide.shot("chat");
   await wide.js(`${item}?.click()`);
   check(await off(HR), "and does the same");

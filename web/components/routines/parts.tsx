@@ -228,15 +228,15 @@ export function RoutineItem({ x, canAct = true }: { x: RoutineListRow; canAct?: 
 }
 
 // The rows of every routine of yours, agentbook's and your agents' own (read once the list shows), and the archived.
-export function useRoutineRows() {
+export function useRoutineRows(history = false) {
   const routines = useApp((s) => s.data?.routines) || [];
   const ext = useRoutineUi((s) => s.ext);
   // Which agents run some of their own: read again when that changes.
-  const theirs = useApp((s) => (s.data?.agents || []).filter((a) => a.routines?.n && a.mine !== false).map((a) => `${a.id}:${a.routines.n}`).join(" "));
+  const theirs = useApp((s) => (s.data?.agents || []).filter((a) => (a.routines?.n || a.routines?.past) && a.mine !== false).map((a) => `${a.id}:${a.routines.n}:${a.routines.past || 0}`).join(" "));
   useEffect(() => {
     loadAgentRoutines();
   }, [theirs]);
-  return { rows: routineRows(routines, ext), gone: routines.filter((r) => r.archived).map((r) => rowOfRoutine(r)), reading: !!theirs && !ext };
+  return { rows: routineRows(routines, ext, history), gone: routines.filter((r) => r.archived).map((r) => rowOfRoutine(r)), reading: !!theirs && !ext };
 }
 // Your profile's Routines tab: everything that runs on a schedule or watches for something, yours and your agents'
 // own, in one list whichever machine runs it (its agent's chip says where). New reads a sentence into a routine or a
@@ -386,7 +386,7 @@ export function TestLine({ t }: { t: { ok?: boolean; error?: string | null; chan
     </p>
   );
 }
-export type RoutineDiff = { lines: { t: string; text: string }[]; added?: number; removed?: number };
+export type RoutineDiff = { lines: { t: string; text?: string }[]; added?: number; removed?: number };
 export const DiffLines = ({ d }: { d: RoutineDiff }) => (
   <>
     {d.lines.map((l, i) =>

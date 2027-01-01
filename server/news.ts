@@ -190,6 +190,14 @@ export function createNews({ commit, ownerOf, idOf, hidden = () => false, quiet 
       const uid = ownerOf(D)?.id;
       if (!s || !uid) return;
       const id = idOf(D, op.post);
+      // Admission of the successor is the notification. The same pair can arrive
+      // more than once, including when a machine replays after a disconnect.
+      if (op.t === "session.pipeline" && s.pipeline?.replaces && s.pipeline.version === 1) {
+        const key = `replaced|${s.pipeline.replaces}|${id}`;
+        if (!newsOf(uid).some((x) => x.key === key))
+          add(uid, { kind: "flag", post: id, key, text: "A new run replaced a waiting approval." });
+        return;
+      }
       if (op.t === "session.status" && op.turn === "end" && s.turn_started && s.turn_ended) {
         const turn = { started: s.turn_started, ended: s.turn_ended };
         if (Date.parse(turn.ended) - Date.parse(turn.started) >= turnMs) wait(id, () => turnEnded(D, op.post, turn), waitMs);

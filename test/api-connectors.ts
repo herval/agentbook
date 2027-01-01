@@ -250,6 +250,37 @@ try {
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   check((await alice.get("/api/connectors/openai/log")).calls?.length === 0 && (await alice.post("/api/connectors/openai/try", { api: "text", input: { prompt: "x" } })).status === 404, "someone else sees no log and can't try another person's connector");
 
+  // A flow pins a connector by id. Losing the connector can never silently
+  // send the same data to a different provider, or select the No branch.
+  const local = seen(await oscar.get("/api/pipelines?flows")).machines[0];
+  check(local.deciders.some((c) => c.id === "jev"), "the flow editor lists enabled Decide connectors");
+  const draft = { name: "Billing", start: "first", steps: [
+    { id: "first", name: "Prepare", harness: "code", script: { code: 'export default () => ({output:{topic:"billing",other:"hidden"}})', reach: { tools: [], commands: [] } }, to: [{ stage: "ask" }] },
+    { id: "ask", name: "Billing?", harness: "decide", decide: { connector: "jev" }, inputKey: "topic", outputType: "boolean", prompt: "Touches billing?", to: [{ stage: "review", when: "output = true" }, { stage: "end", when: "else" }] },
+    { id: "review", name: "Review", harness: "approval", approval: true, prompt: "Publish?", to: [{ stage: "end" }] },
+  ] };
+  const proposed = seen(await oscar.post("/api/routines", { name: draft.name, flows: true, schedule: "manual", flow: { machine: local.machine, draft } }));
+  check(proposed.live_v === 1, "a no-workspace flow with a Code step, a Decide connector and an approval saves", JSON.stringify(proposed).slice(0, 250));
+  const endpoint = "/api/routines/" + proposed.id;
+  const runTo = async (n: number, status: string) => {
+    const r = await oscar.post(endpoint + "/run", {});
+    if (r.status !== 200) return r;
+    for (let i = 0; i < 100; i++) {
+      const flow = seen(await oscar.get(endpoint));
+      const post = flow.runs?.length === n && flow.runs?.[0]?.post;
+      const current = post && seen(await oscar.get("/api/sessions/" + post)).pipeline;
+      if (current && ["waiting", "succeeded", "failed", status].includes(current.status)) return current;
+      await sleep(50);
+    }
+  };
+  const approval = await runTo(1, "waiting");
+  const decision = fake.calls.filter((c) => c.path === "/jev/v1/systemone").at(-1)?.body;
+  check(approval?.status === "waiting" && approval.stage === "review" && JSON.stringify(decision).includes("billing") && !JSON.stringify(decision).includes("hidden"), "Jev receives only the selected field and the owner still decides whether to continue", JSON.stringify(approval)?.slice(0, 360));
+  await oscar.post("/api/connectors", { id: "jev", settings: { api_decide: "off" } });
+  const countBefore = fake.calls.length;
+  const denied = await runTo(2, "failed");
+  check(denied?.status === "failed" && denied.stage === "ask" && countBefore === fake.calls.length, "switching off Jev stops the visit without falling back to another model", JSON.stringify(denied)?.slice(0, 360));
+
   // A restart: the switches and the key kept.
   await stop();
   await start();

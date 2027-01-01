@@ -67,6 +67,15 @@ export function parseRoute(hash: string = location.hash): Route {
   // &status=<status> (and on the Feed, &sort=<sort>, and &open=<thread> for the one open in the Workbench,
   // the chat or over the board).
   const qs = hash.match(/\?(.*)$/)?.[1] || "";
+  if ((m = hash.match(/^#\/flows(?:\/([^/?]+))?(?:\/([^/?]+))?\/?(?:\?.*)?$/))) {
+    const q = new URLSearchParams(qs);
+    const id = m[1] ? decodeURIComponent(m[1]) : "";
+    if (id.startsWith("job:") && m[2]) return { name: "routine", id: id.slice(4), job: decodeURIComponent(m[2]), open: q.get("run") };
+    if (id && !id.startsWith("pipeline:") && id !== "new") return { name: "myroutine", id, open: q.get("run"), tab: q.get("view") };
+    const at = pipelineParams(q);
+    if (id.startsWith("pipeline:")) at.pipeline.pipeline = id.slice(9);
+    return { name: "flows", id, ...at, workspace: q.get("workspace"), tab: q.get("view"), status: q.get("status"), arg: q.get("flow"), type: q.get("type"), filters: Object.fromEntries(q) };
+  }
   const scoped = (name: string) => {
     const q = new URLSearchParams(qs);
     return { name, scope: scopeOf(qs), status: q.get("status"), ...(name === "feed" ? { sort: q.get("sort"), open: q.get("open") } : {}) };
@@ -204,7 +213,10 @@ export const connectorsHref = () => {
   const me = getApp().me?.username;
   return me ? personHref(me, "settings/connectors") : "#/connectors";
 };
-export const routineHref = (id: string) => `#/routines/${enc(id)}`;
+export const routineHref = (id: string) => `#/flows/${enc(id)}`;
+export const flowRunsHref = (flow = "", status = "") => `#/flows?view=runs${flow ? `&flow=${enc(flow)}` : ""}${status ? `&status=${enc(status)}` : ""}`;
+export const flowResultHref = (id: string, run: string) => `${routineHref(id)}?run=${enc(run)}`;
+export const jobHref = (agent: string, job: string, run?: string) => `#/flows/job:${enc(agent)}/${enc(job)}${run ? `?run=${enc(run)}` : ""}`;
 
 // Go somewhere: the address changes, and the page follows it (main.tsx listens for hashchange).
 export function go(href: string) {

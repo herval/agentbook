@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { serveStepPreview } from "./flow-preview.ts";
 import { WEB as GITHUB_WEB } from "../integrations/github-app.ts";
 import { sent, webAssets, webStamp } from "../web-assets.ts";
 import type { WebAsset } from "../web-assets.ts";
@@ -41,6 +42,7 @@ async function privacyNote() {
 export let UI_STAMP = "";
 webStamp().then((v) => (UI_STAMP = v), (e) => console.error(`agentbook: couldn't build the page: ${e.message}`));
 export async function serveStatic(req: Req, res: Res, pathname) {
+  if (pathname === "/flow-step-preview") return serveStepPreview(res);
   const head = { "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "x-frame-options": "DENY" };
   if (pathname === "/privacy") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...head, "referrer-policy": "no-referrer" });

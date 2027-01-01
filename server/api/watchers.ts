@@ -10,6 +10,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { ownerOf } from "../core/refs.ts";
 import { apis, connectors } from "../core/services.ts";
 import { readSentence } from "../watch-reader.ts";
+import { readFlow } from "../flow-reader.ts";
 import type { Catalog, ModelAsk } from "../watch-reader.ts";
 import * as github from "../integrations/connectors/github.ts";
 
@@ -74,6 +75,12 @@ route("GET", "/api/watchers/setup", async (req, res) => {
   ok(res, { ...cat, presets: [...ROUTINE_PRESETS, ...PRESETS.filter((p) => cat.connectors.some((c) => c.kind === p.source))], reader: modelOf(req.user.id) ? "model" : "rules" });
 });
 // A sentence, read: the setup it reads as, with its pills, guesses and yellow parts. Nothing is saved or run.
+route("POST", "/api/flows/preview", async (req, res) => {
+  if (!req.user || req.user.as) return fail(res, 403, "Sign in as the owner.");
+  const b = await readBody<{ text?: string; refs?: unknown; machine?: string }>(req);
+  if (!b || typeof b.text !== "string" || !b.text.trim() || b.text.length > 600) return fail(res, 400, "Enter 1 to 600 characters.");
+  ok(res, await readFlow(b.text, await catalogOf(req.user.id), b.refs, str(b.machine, 200)));
+});
 route("POST", "/api/watchers/read", async (req, res) => {
   if (!req.user) return fail(res, 401, "Sign in first.");
   const b = await readBody<{ said?: string; refs?: unknown }>(req);

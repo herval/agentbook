@@ -362,7 +362,18 @@ route("GET", "/api/agents/:id/limits", async (req, res, { params }) => {
 route("GET", "/api/agents/:id/routines/:job", async (req, res, { params, query }) => {
   const a = routinesAgent(req, res, params.id);
   const job = str(params.job, 500);
-  if (a) await readOf(res, a.D, "read.agent_routine", { agent: a.local, job, offset: Math.max(0, Number(query.get("offset")) || 0) }, { as: (d) => ({ ...d, threads: threadsOn(threadKey(relay.idOf(a.D, a.local), job)), feed: jobStartsThreads(a.a.kind, d?.routine) ? !a.a.feed_off?.includes(job) : null }) });
+  const occurrence = str(query.get("occurrence"), 500);
+  if (!a) return;
+  const history = str(query.get("history"), 128);
+  const cursor = history ? str(query.get("before"), 1530) : "";
+  const offset = Math.max(0, Math.trunc(Number(cursor ? cursor.split("/", 1)[0] : query.get("offset")) || 0));
+  if (!Number.isSafeInteger(offset) || cursor && !/^\d+\/[^/]+\/.+$/.test(cursor)) return fail(res, 400, "Invalid history cursor.");
+  const args = { agent: a.local, job, offset, ...(occurrence ? { occurrence } : {}) };
+  if (history) {
+    if (!relay.knows(a.D, "read.agent_routine", "history")) return fail(res, 409, `Update agentbook-cli on ${a.D.name}.`);
+    return readOf(res, a.D, "read.agent_routine", { ...args, history, before: cursor.slice(cursor.indexOf("/") + 1) });
+  }
+  await readOf(res, a.D, "read.agent_routine", args, { as: (d) => ({ ...d, threads: threadsOn(threadKey(relay.idOf(a.D, a.local), job)), feed: jobStartsThreads(a.a.kind, d?.routine) ? !a.a.feed_off?.includes(job) : null }) });
 });
 // Whether the runs of one post to the feed (routine-feed.ts), on every machine that has the agent.
 route("POST", "/api/agents/:id/routines/:job/feed", async (req, res, { params }) => {

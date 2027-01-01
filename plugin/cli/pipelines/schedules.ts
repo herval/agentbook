@@ -14,7 +14,9 @@ type Services = {
   db: () => PipelineHistory;
   // The run a start would be, or an error saying what it lacks.
   ready: (a: Start, definition: Pipeline) => Run;
-  launch: (r: Run) => Promise<void>;
+  prepare: (r: Run) => void;
+  pin: (r: Run) => Promise<void>;
+  launch: (r: Run, previous?: Run) => Promise<void>;
   // Whether this machine takes a start in its owner's name now: null, or why not.
   permit: (a: Start, by: string) => Promise<{ error: string } | null>;
   changed: () => void;
@@ -24,7 +26,7 @@ const DAY = 864e5;
 // What one from before agentbook kept pipelines says from then on, whatever its last start came to: it starts nothing.
 const TO_IMPORT = "Import the pipeline, then turn the schedule on again.";
 
-export function createSchedules({ db, ready, launch, permit, changed }: Services) {
+export function createSchedules({ db, ready, prepare, pin, launch, permit, changed }: Services) {
   // As they are on disk. Only this process writes them.
   let kept: Schedule[] | undefined;
   const all = () => kept ??= db().schedules();
@@ -61,8 +63,8 @@ export function createSchedules({ db, ready, launch, permit, changed }: Services
       return {
         id: uuidv7(), root, workspace, pipeline, v, automation: id, name: definition.name, definition, crons, input, agent, agents, by, since: new Date().toISOString(),
         // Changed times count from now, or from a start that's due already, which still happens when they have it too.
-        next: was?.crons.join() === crons.join() ? was.next : nextStart(crons, was ? Math.min(Date.now(), Date.parse(was.next) - 1) : undefined),
-        ...(was?.last && !was.last.error ? { last: was.last } : {}),
+        next: was?.claim ? nextStart(crons) : was?.crons.join() === crons.join() ? was.next : nextStart(crons, was ? Math.min(Date.now(), Date.parse(was.next) - 1) : undefined),
+        ...(was?.claim ? { last: { at: was.next, error: "The schedule was turned on again first." } } : was?.last && !was.last.error ? { last: was.last } : {}),
       };
     });
     write((t) => t.replace(had, next));
@@ -84,33 +86,48 @@ export function createSchedules({ db, ready, launch, permit, changed }: Services
   }
 
   async function start(s: Schedule) {
-    // The start due now came to nothing. The same trouble as last time keeps
-    // its time: its owner has heard of it.
-    const missed = (error: string) => mark(s, { last: { at: s.last?.error === error ? s.last.at : s.next, error } });
     const next = nextStart(s.crons);
+    if (db().occurred(s)) return mark(s, { next, claim: undefined });
     const open = db().open(s.root, s.pipeline, s.automation);
-    if (open) return mark(s, { next, last: { at: s.next, run: open, skipped: true } });
-    // A drive that isn't plugged in: this start waits for it, and says so meanwhile.
+    const old = open && db().get(open);
+    const skip = () => write((t) => t.missed(current(s), { ...s, next, claim: undefined, last: { at: s.next, run: open, skipped: true } },
+      old?.status === "waiting" ? "The previous approval changed." : "The previous run was still working.", false));
+    if (old && old.status !== "waiting") return skip();
+    const missed = (error: string, retry = false) => {
+      const last = { at: s.last?.error === error ? s.last.at : s.next, error };
+      if (retry) mark(s, { claim: undefined, last });
+      else write((t) => t.missed(current(s), { ...s, next, claim: undefined, last }, error, true));
+    };
+    // A disconnected drive keeps the due instant until the folder returns.
     if (!fs.existsSync(s.root)) {
       const error = `No folder at ${s.root}.`;
-      if (s.last?.error !== error) missed(error);
+      if (s.last?.error !== error) missed(error, true);
       return;
     }
-    // Moved on before anything starts: a machine that stops here misses one rather than starting it twice.
-    const run = uuidv7();
-    mark(s, { next, last: { at: s.next, run } });
+    const id = uuidv7();
+    mark(s, { claim: id });
+    const valid = () => current(s)?.id === s.id && current(s).claim === id && current(s).next === s.next;
+    let r: Run;
     try {
       const { root, workspace, pipeline, v, input, agent, agents: picks, definition } = s;
-      const a: Start = { action: "run", id: run, version: 0, root, workspace, pipeline, v, input, agent, picks };
+      const a: Start = { action: "run", id, version: 0, root, workspace, pipeline, v, input, agent, picks };
       ready(a, definition);
-      // It can wait for an OK on this machine, so the run begins after it.
-      const refused = await permit(a, s.by);
+      const refused = await permit({ ...a, definition }, s.by);
+      if (!valid()) return;
       if (refused) throw Error(refused.error.replace(/^./, (c) => c.toUpperCase()));
-      if (current(s)?.id !== s.id) throw Error("The schedule was turned on again first.");
-      await launch({ ...ready(a, definition), automation: s.automation });
+      if (!fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw Error(`No folder at ${root}.`);
+      if (old && db().get(old.id)?.version !== old.version) return skip();
+      r = { ...ready(a, definition), automation: s.automation };
+      await pin(r);
+      if (!valid()) return;
+      if (old && db().get(old.id)?.version !== old.version) return skip();
+      prepare(r);
+      write((t) => t.admit(r, old || undefined, { schedule: s, next }));
     } catch (e) {
-      missed(e.message);
+      if (valid()) missed(e.message);
+      return;
     }
+    await launch(r, old || undefined);
   }
 
   // Start what's due. One that came due while this machine was off starts once, now.
@@ -141,7 +158,11 @@ export function createSchedules({ db, ready, launch, permit, changed }: Services
       for (const s of all()) {
         if (!s.definition) {
           if (s.last?.error !== TO_IMPORT) mark(s, { last: { at: new Date().toISOString(), error: TO_IMPORT } });
-        } else if (s.last?.run && !db().get(s.last.run)) mark(s, { last: { at: s.last.at, error: "The start was interrupted." } });
+        } else if (s.claim) {
+          const error = "The start was interrupted.";
+          write((t) => t.missed(s, { ...s, claim: undefined, next: nextStart(s.crons), last: { at: s.next, error } }, error, true));
+        }
+        else if (s.last?.run && !db().get(s.last.run)) mark(s, { last: { at: s.last.at, error: "The start was interrupted." } });
       }
     },
     forget: (what: "workspace" | "pipeline", id: string) => write((t) => t.forget(what, id)),

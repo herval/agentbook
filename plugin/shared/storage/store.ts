@@ -11,6 +11,7 @@
 // thread's history out of memory (store.ts) keeps its rows.
 
 import { index, scoped, transaction } from "./sqlite.ts";
+import { RoutineHistory, resultIndex, routineHistoryIndexes } from "./routine-history.ts";
 import type { DatabaseSync, SQLInputValue } from "./sqlite.ts";
 import type { AgentFollow, State } from "../types.ts";
 
@@ -68,7 +69,7 @@ const PARTS: { [K in StorePart]: PartSpec<Item<State[K]>> } = {
   page_versions: { immutable: true, columns: (v) => ({ page: v.page }) },
   routines: { keyed: true, columns: (r) => ({ page: r.page ?? null }) },
   routine_code: { columns: (c) => ({ routine: c.routine }) },
-  routine_runs: { immutable: true, columns: (x) => ({ routine: x.routine }) },
+  routine_runs: { columns: (x) => ({ routine: x.routine }) },
   groups: { keyed: true, columns: (g) => ({ updated: g.updated ?? null }) },
   group_notes: { columns: (n) => ({ grp: n.group }) },
   // A file's version and a line in a group's feed never change once made.
@@ -214,8 +215,15 @@ export class StoreTables {
     [scoped("agent_people", "id text not null, data text not null"), scoped("launch_people", "id text not null, data text not null")].join("\n"),
     // Pipelines, and their versions (plugin/shared/saved-pipelines.ts).
     [scoped("pipelines", "id text not null, owner text, data text not null"), index("pipelines_owner", "pipelines", "owner"), scoped("pipeline_versions", "id text not null, pipeline text not null, ord integer not null, data text not null"), index("pipeline_versions_pipeline", "pipeline_versions", "pipeline, ord")].join("\n"),
+    routineHistoryIndexes,
+    resultIndex,
+    `create index manual_starts on routine_runs(scope, routine, json_extract(data, '$.request'))
+      where json_extract(data, '$.request') is not null;`,
+    `create index run_launch on routine_runs(scope, routine, json_extract(data, '$.lid'), json_extract(data, '$.at'))
+      where json_extract(data, '$.lid') is not null;`,
   ];
 
+  readonly runs: RoutineHistory;
   #db: DatabaseSync;
   #scope: string;
   #written = new Map<string, string>(); // "part id" -> the JSON last written
@@ -225,6 +233,7 @@ export class StoreTables {
   constructor(db: DatabaseSync, scope = "cli") {
     this.#db = db;
     this.#scope = scope;
+    this.runs = new RoutineHistory(db, scope);
   }
   get scope(): string {
     return this.#scope;
@@ -238,6 +247,14 @@ export class StoreTables {
     return this.#db.prepare(sql);
   }
 
+  coldRun(id: string) {
+    const row = this.runs.find(id);
+    if (!row) return;
+    const x = JSON.parse(row.data);
+    this.#ords.set(x, row.ord);
+    return x;
+  }
+
   // A setting of its own (seq, checkpoint, acked, pruned, epoch, machine…), or null.
   meta(key: string): string | null {
     return (this.#q("select value from meta where scope = ? and key = ?").get(this.#scope, key) as { value: string | null } | undefined)?.value ?? null;
@@ -249,9 +266,11 @@ export class StoreTables {
   load(): { state: Pick<State, StorePart>; seq: number; checkpoint: number } {
     const db = this.#db;
     const scope = this.#scope;
+    if (!this.meta("run_history")) this.runs.recover();
+    this.#nextOrd = Math.max(this.#nextOrd, this.runs.lastOrd() + 1);
     const state: Pick<State, StorePart> = { agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, agent_people: {}, launch_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {}, feed_posts: {}, feed_sources: {}, pipelines: {}, pipeline_versions: [] };
     for (const [part, spec] of Object.entries(PARTS)) {
-      const rows = db.prepare(spec.plain ? `select proc, post from ${part} where scope = ? order by rowid` : `select id, ${spec.keyed && !spec.ordered ? "null as ord" : "ord"}, data from ${part} where scope = ? ${spec.keyed && !spec.ordered ? "order by rowid" : `order by ord ${spec.newestFirst ? "desc" : "asc"}`}`).all(scope) as Row[];
+      const rows = (part === "routine_runs" ? this.runs.recent(state.routines) : db.prepare(spec.plain ? `select proc, post from ${part} where scope = ? order by rowid` : `select id, ${spec.keyed && !spec.ordered ? "null as ord" : "ord"}, data from ${part} where scope = ? ${spec.keyed && !spec.ordered ? "order by rowid" : `order by ord ${spec.newestFirst ? "desc" : "asc"}`}`).all(scope)) as Row[];
       for (const r of rows) {
         if (spec.plain) {
           state.procs[r.proc] = r.post;
@@ -268,6 +287,7 @@ export class StoreTables {
         this.#written.set(`${part} ${r.id}`, r.data);
       }
     }
+    state.routine_runs.sort((a, b) => a.at.localeCompare(b.at) || this.#ordOf(a) - this.#ordOf(b));
     return { state, seq: Number(this.meta("seq") || 0), checkpoint: Number(this.meta("checkpoint") || 0) };
   }
 
@@ -359,6 +379,7 @@ export class StoreTables {
         if (seen.has(key)) continue;
         const [part, ...rest] = key.split(" ");
         const id = rest.join(" ");
+        if (part === "routines") this.runs.remove(id);
         db.prepare(`delete from ${part} where scope = ? and ${part === "procs" ? "proc" : "id"} = ?`).run(scope, id);
         gone.add(key);
         changes++;
@@ -369,6 +390,8 @@ export class StoreTables {
     for (const [key, json] of wrote) written.set(key, json);
     for (const key of gone) written.delete(key);
     for (const x of rewritten) delete x[REWRITE];
+    // Drop only after commit, including on replay. Don't treat eviction as deletion at the next checkpoint.
+    if (state.routine_runs) state.routine_runs = this.runs.settle(state.routine_runs, written);
     return changes;
   }
 

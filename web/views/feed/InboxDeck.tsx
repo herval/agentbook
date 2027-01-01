@@ -269,7 +269,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
 
   if (item.kind === "routine") {
     const f = item.failing;
-    const open = f.pipeline ? "Open pipeline" : "Open routine";
+    const open = "Open flow";
     return (
       <>
         <div className="inbox-card-head">

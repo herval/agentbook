@@ -49,9 +49,9 @@ export function runSaid(s: Thread | ThreadDetail, m: Message): RunSaid | null {
   // Where the step itself sent it: one with an approval has that said there.
   const back = p.what === "step" && !step.gates.length ? backTo(c, v) : null;
   return {
-    face: <Avatar agent={agent} size="av--sm" />,
+    face: step.kind ? <span className="av av--sm flow-code"><Icon name={step.kind === "code" ? "code" : step.kind === "decide" ? "branch" : "hand"} /></span> : <Avatar agent={agent} size="av--sm" />,
     who: step.name,
-    via: [doer(agent), n > 1 && nth(n), p.what === "failed" && "failed"].filter(Boolean).join(" · "),
+    via: [!step.kind && doer(agent), n > 1 && nth(n), p.what === "failed" && "failed"].filter(Boolean).join(" · "),
     bad: p.what === "failed",
     more: (
       <>

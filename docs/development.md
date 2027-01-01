@@ -139,7 +139,12 @@ node test/app-pictures.ts # the picture on an artifact's card: taken by a machin
 node test/chrome-profiles.ts # preview and test browser cleanup, including startup failures and abandoned profiles
 node test/live-block.ts # sharing and reading state in a dashboard widget or a Doc figure
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
-node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser; routine-thread-ui.ts (one that goes on in a thread: Unwatch routine on that thread and on what its runs post)
+node test/flows-ui.ts # Flows list, templates, step pickers, sample Code, approvals, runs, sidebar and phone layouts in Chrome
+node test/flows.ts # signed dispatch, offline machines and overlapping runs. Also flow-engine.ts, flow-concurrency.ts, flow-timing.ts and flow-queue.ts
+node test/flow-history.ts # older runs on disk and recovery. Also flow-providers.ts for external jobs and purge.ts for account deletion
+node test/flow-receipts.ts # Code results after a lost response or a conflicting edit. See flow-conflict-ui.ts for the owner’s review in Chrome
+node test/flow-decisions.ts # connector budgets and yes/no routes. See flow-reader.ts for previewing steps from text
+node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser; routine-thread-ui.ts (one that goes on in a thread: Hide flow posts on that thread and on what its runs post)
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/purge.ts    # what goes from the database when an account is deleted, and when a machine becomes a spoke

@@ -8,7 +8,7 @@ import { agentOf, useApp } from "../../lib/store.ts";
 import { machineOf, postOwner } from "../../lib/agents.ts";
 import { dur } from "../../lib/format.ts";
 import { useNow } from "../../lib/hooks.ts";
-import { pipelinesHref } from "../../lib/route.ts";
+import { pipelinesHref, routineHref } from "../../lib/route.ts";
 import type { Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
@@ -30,6 +30,7 @@ export const isRun = <T extends Thread | ThreadDetail>(s: T | null | undefined):
 // says which file it was read from.
 export function pipelineHref(s: Thread): string | null {
   const { workspace, folder, pipeline, path } = (s.pipeline || {}) as PipelineCourse;
+  if (s.mine !== false && pipeline?.startsWith("routine:")) return routineHref(pipeline.slice(8)) + "?view=edit";
   const at = { machine: machineOf(s), folder };
   return s.mine === false ? null : pipeline ? pipelinesHref({ pipeline, ...at }) : path ? pipelinesHref({ workspace, path, ...at }) : null;
 }
@@ -65,9 +66,11 @@ export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude
   if (asks) how.set(c.stage, { ...how.get(c.stage), k: "needs" });
   const now = c.status === "succeeded" ? "" : [...how].find(([, { k }]) => k === "now" || k === "needs" || k === "bad" || k === "off")?.[0];
   const mine = s.mine !== false;
-  const of = ({ key, gate, name, agent }: Stop): Face => {
+  const of = ({ key, stage, gate, name, agent }: Stop): Face => {
     const { k, n } = how.get(key);
-    const who = gate == null ? doer(agent) : approver(s);
+    const kind = gate == null && c.stages.find((v) => v.stage === stage)?.kind;
+    const code = kind === "code" || kind === "decide";
+    const who = kind === "decide" ? "Decide" : code ? "Code" : gate == null ? doer(agent) : approver(s);
     const note: Partial<Record<typeof k, ReactNode>> = {
       now: <small><Since since={c.visits.at(-1).started} /></small>,
       needs: <small className="pw-sun">{mine ? "Needs you" : "Waiting"}</small>,
@@ -76,8 +79,8 @@ export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude
     };
     return {
       name, title: [name, who, n > 1 ? `${n} times` : ""].filter(Boolean).join(", "),
-      face: gate == null ? <Avatar agent={agent} /> : <ApproverAvatar s={s} />,
-      note: size === "thread" ? note[k] || <small>{who}</small> : null,
+      face: code ? <span className="av flow-code"><Icon name={kind === "decide" ? "branch" : "code"} /></span> : gate == null ? <Avatar agent={agent} /> : <ApproverAvatar s={s} />,
+      note: size === "thread" ? note[k] || (who !== name && <small>{who}</small>) : null,
     };
   };
   return (

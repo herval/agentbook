@@ -329,12 +329,36 @@ try {
   await sync();
   const ran = await until(async () => ((await me.get(`/api/routines/${rid}`)).runs || []).find((x) => x.why === "watch"));
   check(ran?.ok && ran.item?.key === "acme/shop#11", "what matches starts a run, which knows the match it's for", ran);
+  check(ran?.item?.pull && /^[a-f0-9]{40}$/.test(ran.item.head) && ran.item.where === "acme/shop", "a watch preserves the GitHub repository and exact pull request head", ran?.item);
   const row = (await me.get(`/api/routines/${rid}`)) as Json;
   check(row.watching?.count === 1 && row.watching.connector === gid && row.watching.matches?.[0]?.key === "acme/shop#11" && row.said === draft.said && row.watching.on_tasks === undefined, "its page says how its last check went and what started matching", row.watching);
   check(!(await task("acme/shop#11")), "and nothing goes on Tasks: a watcher does only what its routine does");
   await sync();
   check(((await me.get(`/api/routines/${rid}`)).runs || []).filter((x) => x.why === "watch").length === 1, "the same match doesn't start another run");
   await me.post(`/api/routines/${rid}/on`, { on: false });
+
+  const machine = (await me.get("/api/pipelines?flows")).machines[0].machine;
+  const ask = { id: "approve", name: "Confirm", harness: "approval", approval: true, prompt: "Accept?", to: [{ stage: "end" }] };
+  const firstStep = { id: "first", name: "Read", harness: "code", script: { code: 'export default ctx => ({output:JSON.parse(ctx.input).key})', reach: { commands: [], tools: [] } }, to: [{ stage: "approve" }] };
+  const build = (last = ask) => ({ machine, draft: { start: "first", name: "Review changes", steps: [firstStep, last] } });
+  const allPulls = { source: "github", connector: gid, query: "is:pr is:open repo:acme/shop", also_now: true };
+  const create = await me.post("/api/routines", { name: "Review changes", flows: true, schedule: "watch", watch: allPulls, flow: build() });
+  check(create.status === 200 && create.steps?.length === 2, "one GitHub watch can start a multi-step flow", create.error);
+  const where = "/api/routines/" + create.id;
+  await sync();
+  const matches = await until(async () => {
+    const row = await me.get(where);
+    return row.runs?.length === 2 && row.runs.every((x) => x.post) && row;
+  }, 5000);
+  check(matches && new Set(matches.runs.map((x) => x.item.head)).size === 2 && new Set(matches.runs.map((x) => x.post)).size === 2,
+    "two simultaneous matches start distinct runs at distinct heads", matches?.runs?.map((x) => x.error));
+  if (matches) {
+    const base = { v: matches.code_v, live: matches.live_v, generation: matches.generation, revision: matches.revision };
+    const updated = await me.post(where, { name: "Review changes", base, flows: true, flow: build({ ...ask, prompt: "Publish?" }) });
+    await sync();
+    check(updated.live_v === 2 && (await me.get(where)).runs.length === 2, "a step edit keeps the watch cursor even with existing matches opted in", updated.error);
+  }
+  await me.post(where + "/on", { on: false });
 
   // ---------- a code watcher, written by an agent ----------
   const code = 'export default async (ctx) => { ctx.memo.runs = (ctx.memo.runs || 0) + 1; const e = ctx.event; return { summary: e ? `+${e.started.map((i) => i.key).join(",")} -${e.stopped.map((i) => i.key).join(",")} run ${ctx.memo.runs}${"watcher" in ctx.memo ? " sees the watcher" : ""}` : "no event" }; }';

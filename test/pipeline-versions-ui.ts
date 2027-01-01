@@ -163,7 +163,7 @@ try {
   await desktop.type("Gather the news, in three lines.");
   await move(desktop, 0);
   check(await until(async () => (await where(desktop)) === "*work,laptop") && (await prompt(desktop)) === "Gather the news, in three lines.", "an edit goes along to the other machine", `${await where(desktop)} · ${await prompt(desktop)}`);
-  await press(desktop, "Save", ".pw-ehead");
+  await press(desktop, "Apply", ".pw-ehead");
   check(await until(async () => (await version(desktop)) === "v3" && (await on()) === "laptop v3,work v3"), "Save is the next version, and both machines start that one", `${await version(desktop)} · ${await on()}`);
 
   /* ---------- who does a step, at each ---------- */
@@ -181,21 +181,24 @@ try {
   await desktop.go(at);
   await until(async () => (await version(desktop)) === "v3");
   assert.ok(await desktop.click('.pw-line--edit [data-step="gather"]'), "Gather");
-  const has = async (name: string) => until(async () => (await text(desktop, '.pw-agents [aria-checked="true"]')) === name);
+  const has = async (name: string) => until(async () => (await text(desktop, '.step-options .opt-v--strong')) === name);
   for (const [n, machine] of [[0, "work"], [1, "laptop"]] as const) {
     await move(desktop, n);
-    await press(desktop, `Second on ${machine}`, ".pw-agents");
-    assert.ok(await has(`Second on ${machine}`), `Picked on ${machine} · ${await texts(desktop, ".pw-agents button")}`);
+    assert.ok(await desktop.click(".step-options [data-pk] button"));
+    assert.ok(await desktop.click('.run-menu [data-set="agent"]'));
+    await press(desktop, `Second on ${machine}`, ".pk-menu");
+    await desktop.key("Escape");
+    assert.ok(await has(`Second on ${machine}`), `Picked on ${machine} · ${await texts(desktop, ".step-options")}`);
   }
   await move(desktop, 0);
-  check(await has("Second on work"), "who does a step on one machine is still picked after a look at the other", String(await texts(desktop, '.pw-agents [aria-checked="true"]')));
+  check(await has("Second on work"), "who does a step on one machine is still picked after a look at the other", String(await texts(desktop, '.step-options .opt-v--strong')));
   // As after a reload, too.
   await desktop.go(page);
   await until(async () => (await texts(desktop, ".pw-item")).length === 2);
   await desktop.go(at);
   assert.ok(await desktop.click('.pw-line--edit [data-step="gather"]'), "Gather, gone on with");
-  check(await has("Second on work"), "and once the edit is gone on with", String(await texts(desktop, '.pw-agents [aria-checked="true"]')));
-  await press(desktop, "Save", ".pw-ehead");
+  check(await has("Second on work"), "and once the edit is gone on with", String(await texts(desktop, '.step-options .opt-v--strong')));
+  await press(desktop, "Apply", ".pw-ehead");
   const picked = (all: PipelineWhole["pipeline"]["picks"]) => Object.entries(all || {}).map(([machine, by]) => `${machine} ${by.gather}`).sort().join();
   check(await until(async () => picked((await kept()).pipeline.picks) === picked(second)) && (await version(desktop)) === "v3", "one Save keeps both, and makes no version", JSON.stringify([(await kept()).pipeline.picks, second]));
   const starts = (home: string) => JSON.parse(String(sql(path.join(home, "storage.db")).prepare("select data from pipeline_schedules").get()?.data)).agents.gather;

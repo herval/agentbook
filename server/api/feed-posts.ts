@@ -14,7 +14,7 @@ import type { User } from "../accounts.ts";
 import type { FileRef } from "../blobs.ts";
 import { linkTo } from "../core/links.ts";
 import type { Res, Viewer } from "../core/http.ts";
-import { accounts, blobs, commit, relay, state } from "../core/state.ts";
+import { accounts, blobs, commit, relay, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { live, pushLive } from "../core/services.ts";
 import { bellSources } from "../core/bell.ts";
@@ -550,7 +550,7 @@ function routineOfPost(p: FeedPost, going: ReturnType<typeof goingOn>): RoutineR
   const t = postRef(p.by.post);
   if (!t) return null;
   const r = going.get(t.id)?.r;
-  const began = r ? wroteIn(r, state.routine_runs, p.created) : t.s.started;
+  const began = r ? wroteIn(r, state.routine_runs, p.created) || store.tables.runs.delivery(r.id, r.thread, p.created) : t.s.started;
   if (!began || (t.s.wrote > began && t.s.wrote < p.created)) return null;
   return r ? { id: r.id, name: r.name } : t.s.run || (t.s.cron ? { ...t.s.cron, why: "cron" } : null);
 }

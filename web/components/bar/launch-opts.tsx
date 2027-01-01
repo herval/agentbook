@@ -19,7 +19,8 @@ import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { GrIco, PgIco } from "../tasks/Chips.tsx";
 import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startAdmin, wantBranches, withBranches, writesPage } from "./compose-state.ts";
-import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
+import { BranchPicker } from "./BranchPicker.tsx";
+import type { Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setBoxPicks, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
 import { applyPreset, fixedAgent, NO_PRESET, pickedOn, presetAsPicked, presetHere, presetItems, presetList, saveAsPreset, wsPicked } from "./presets.tsx";
@@ -275,8 +276,6 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
     });
   };
 
-  const branchRows = (list: LaunchItem[]): MenuRow[] => list.map((i) => ({ value: i.value, text: i.text, face: <Icon name={i.tree ? "worktree" : "branch"} />, title: i.title, on: i === branch?.pick }));
-  const branchGroup = (label: string, list: LaunchItem[]): MenuRow[] => (list.length ? [{ divider: label }, ...branchRows(list)] : []);
   // Your presets, in the Agent list. One picked sets each available field and is ticked. Change a field and the tick
   // follows: off when no preset matches (Save as preset is then under the settings), on another when one does.
   const saved = agentOnly ? undefined : presetList({ list: choices, on: savedNow, task, onPick: (p) => applyPreset(p, m) });
@@ -366,16 +365,10 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
       />
     ),
     branch && (
-      <MenuPick
+      <BranchPicker
         key="branch"
         id={`${draft}:branch`}
-        label="Branch"
-        title={branch.pick.title}
-        face={
-          <span className="opt-v">{branch.pick.value === "tree" ? "new" : branch.pick.face}</span>
-        }
-        rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]}
-        set={branch.pick.value !== ""}
+        options={branch}
         keepFocus={keepFocus}
         holdsFocus={holdsFocus}
         onPick={(v) => picked("branch", v)}

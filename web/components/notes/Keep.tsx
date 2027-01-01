@@ -4,7 +4,7 @@ import { useState } from "react";
 import { post } from "../../lib/api.ts";
 import { useApp } from "../../lib/store.ts";
 import { Icon } from "../Icon.tsx";
-import { openRoutineForm, routineRows, routinesHref } from "../routines/routines.ts";
+import { routineRows } from "../routines/routines.ts";
 import { GUIDE_MAX } from "../../../plugin/shared/notes.ts";
 import { loadNote, setNote } from "./store.ts";
 import type { NoteFull } from "./store.ts";
@@ -55,10 +55,6 @@ export function NoteKeep({ n }: { n: NoteFull }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const routines = routineRows((all || []).filter((r) => !r.archived && (r.links || []).some((l) => l.kind === "note" && l.id === n.id)), null);
-  const keepIt = () => {
-    openRoutineForm(null, { note: n.id, name: `Keep “${n.title}” up to date`, prompt: "Bring the doc up to date, as its instructions say." });
-    location.hash = routinesHref();
-  };
   const save = async () => {
     setBusy(true);
     if (await write(n, { guide: typed })) setTyped(null);
@@ -75,10 +71,10 @@ export function NoteKeep({ n }: { n: NoteFull }) {
             {n.guide ? "Change" : "Add instructions"}
           </button>
         ) : null}
-        <button className="btn btn--sm" type="button" title="A routine that brings it up to date on a schedule" onClick={keepIt}>
+        <a className="btn btn--sm" href={`#/flows/new?note=${encodeURIComponent(n.id)}`}>
           <Icon name="repeat" />
-          Keep it up to date
-        </button>
+          New flow
+        </a>
       </div>
       {typed !== null ? (
         <form

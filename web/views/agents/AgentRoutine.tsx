@@ -2,7 +2,7 @@
 // automation), with its runs: each opens in place to what it did (app.ts renderRoutine), and one that's a thread
 // (Hermes's, OpenClaw's) is on the feed too, unless its switch here says no. Its head (and why it's failing), the box that starts a thread on it and the threads it has, then what it's told and its
 // runs; on the right, about it, and Run now / Pause.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import { agentName, fromNow, inactiveAgent, scheduleWords, startable, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -24,17 +24,17 @@ import { Keyed } from "../../components/Keyed.tsx";
 type Run = CronRun & { delivered?: string; manual?: boolean; unread?: boolean; n?: number };
 
 export function AgentRoutine() {
-  const { id, job } = useRoute();
+  const { id, job, open } = useRoute();
   const a = useAgent(id);
   // Its routines in brief, in the chrome: read it again when they change.
   const brief = useApp((s) => (s.data?.agents || []).find((x) => x.id === id)?.routines);
   const url = routineWhereUrl(id, job);
-  const got = useLoad<CronJob>(url, brief);
+  const got = useLoad<CronJob>(open ? url + "?occurrence=" + encodeURIComponent(open) : url, brief);
   const [older, setOlder] = useState<{ url: string; runs: Run[]; more: boolean } | null>(null);
   if (got.missing)
     return (
       <div className="shell-msg">
-        <p>{agentName(a.id)} has no such routine.</p>
+        <p>Flow unavailable for {agentName(a.id)}.</p>
         <a className="btn" href={agentHref(id, "routines")}>
           Back to its routines
         </a>
@@ -45,7 +45,8 @@ export function AgentRoutine() {
   // Its runs: the newest, as read now, and the older ones asked for after them.
   const had = older?.url === url ? older : null;
   const first = (data?.runs || []) as Run[];
-  const runs = had ? [...first, ...had.runs.filter((x) => !first.some((y) => y.id === x.id) && (!first.length || x.at < first.at(-1).at))] : first;
+  const runs = had ? [...first, ...had.runs.filter((x) => !first.some((y) => y.id === x.id))] : first;
+  const selected = data?.selected && !runs.some((r) => r.id === data.selected.id) ? data.selected : undefined;
   const more = had ? had.more : !!data?.more;
   const showOlder = async () => {
     const res = await fetch(`${url}?offset=${runs.length}`).catch(() => null);
@@ -58,19 +59,19 @@ export function AgentRoutine() {
         <p className="crumbs">
           <a href={agentHref(id, "threads")}>{agentName(a.id)}</a>
           <span className="sep">/</span>
-          <a href={agentHref(id, "routines")}>Routines</a>
+          <a href="#/flows">Flows</a>
           <span className="sep">/</span>
           <span>{r?.name || ""}</span>
         </p>
         {r ? (
-          <Routine id={id} job={job} r={r} data={data} runs={runs} more={more} onOlder={showOlder} reload={got.reload} />
+          <Routine id={id} job={job} r={r} data={data} runs={selected ? [...runs, selected] : runs} more={more} onOlder={showOlder} reload={got.reload} />
         ) : (
           <article className="card post post--full">
             <p className="muted">{got.error || data?.error || "Loading…"}</p>
           </article>
         )}
       </main>
-      <aside className="rail sess-side">{r ? <About id={id} job={job} r={r} feed={data.feed} reload={got.reload} /> : null}</aside>
+      <aside className="rail sess-side">{r && !r.past ? <About id={id} job={job} r={r} feed={data.feed} reload={got.reload} /> : null}</aside>
     </div>
   );
 }
@@ -97,13 +98,13 @@ function Routine({
 }) {
   const a = useAgent(id);
   const [asking, setAsking] = useState(false);
-  const told = { agentTurn: "What it's told to do", systemEvent: "What it tells its agent", command: "The command it runs", script: "The script it runs" }[
+  const told = { agentTurn: "Instructions", systemEvent: "Message", command: "Command", script: "Script" }[
     r.kind
   ];
   const what = !r.what ? null : r.kind === "agentTurn" || r.kind === "systemEvent" ? <Markdown text={r.what} /> : <pre className="rt-code">{r.what}</pre>;
   // A thread on it, with its agent: one that's failing says since when and why, with a button that asks its agent to
   // fix it.
-  const talks = startable(a);
+  const talks = !r.past && startable(a);
   const name = a.name || agentName(id); // "Pato", not "Pato @ tower via laptop"
   const bad: Run[] = [];
   for (const x of runs) {
@@ -124,7 +125,7 @@ function Routine({
       setAsking(true);
       const res = await post("/api/launch", { prompt: FIX_ASK, agent: id, on_routine: job, machine: agentOf(id).machine || undefined });
       setAsking(false);
-      if (res.ok) toast(res.data.queued ? waits(res.data, "the thread starts") : `Asked ${agentOf(id).name || agentName(id)} to fix the routine, in a new thread.`);
+      if (res.ok) toast(res.data.queued ? waits(res.data, "the thread starts") : `Asked ${agentOf(id).name || agentName(id)} to fix the flow.`);
       await reload();
     };
     const act = !talks ? null : onIt ? (
@@ -165,10 +166,10 @@ function Routine({
             <div>
               <h1 className="post-title post-title--big">{r.name}</h1>
               <div className="post-meta">
-                <span>{scheduleWords(r.schedule)}</span>
-                <RoutineChip routine={r} />
+                {r.past ? <span>Schedule unavailable.</span> : <><span>{scheduleWords(r.schedule)}</span><RoutineChip routine={r} /></>}
                 {r.builtin ? <span className="chip">OpenClaw upkeep</span> : null}
-                {r.place?.cowork ? <span className="chip">Claude app</span> : null}
+                {a.kind === "openclaw" && !r.builtin && <span className="chip">Scheduled by OpenClaw</span>}
+                {r.place?.cowork ? <span className="chip">Claude Desktop{r.place.device && ` · ${r.place.device}`}</span> : null}
               </div>
             </div>
           </header>
@@ -215,7 +216,7 @@ function Routine({
           ) : data.error ? (
             <p className="muted">Runs couldn't be read right now.</p>
           ) : (
-            <p className="muted">It hasn't run yet.{r.next ? ` The first run is ${fromNow(r.next)}.` : ""}</p>
+            <p className="muted">{r.next ? `First run ${fromNow(r.next)}.` : "No runs yet."}</p>
           )}
           {more ? (
             <button className="btn btn--line btn--sm runs-more" type="button" onClick={onOlder}>
@@ -231,8 +232,15 @@ function Routine({
 // A run: when, how long, how it went, and what it reported. One whose session is a post opens it; another opens in
 // place to the steps it took and its whole reply.
 function RunRow({ r, run, url }: { r: AgentCron; run: Run; url: string }) {
+  const selected = useRoute().open === run.id;
+  const line = useRef<HTMLLIElement>(null);
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<CronRunRead | null>(null);
+  useEffect(() => {
+    if (!selected || !line.current) return;
+    line.current.scrollIntoView({ block: "center" });
+    if (!open && run.session && !run.post && !r.past) void toggle();
+  }, [selected]);
   const said = String(run.error || run.summary || (run.status === "skipped" ? "Skipped" : "")).replace(/\*\*|__|`/g, "");
   const sentTo = r.delivery?.channel && r.delivery.channel !== "last" ? ` to ${r.delivery.channel[0].toUpperCase()}${r.delivery.channel.slice(1)}` : "";
   const meta = [
@@ -265,10 +273,10 @@ function RunRow({ r, run, url }: { r: AgentCron; run: Run; url: string }) {
         </a>
       </li>
     );
-  if (!run.session)
+  if (!run.session || r.past)
     return (
-      <li>
-        <div className="run-head">{head}</div>
+      <li ref={line}>
+        <div className="run-head" aria-current={selected || undefined}>{head}</div>
       </li>
     );
   // Open, it reads what its session did, once (again after it failed to).
@@ -281,7 +289,7 @@ function RunRow({ r, run, url }: { r: AgentCron; run: Run; url: string }) {
     setRead(res?.ok ? d : { error: res?.status === 404 ? "OpenClaw no longer has what this run did." : d.error || `Couldn't get it (HTTP ${res?.status})` });
   };
   return (
-    <li className={open ? "is-open" : ""}>
+    <li ref={line} className={open ? "is-open" : ""}>
       <button className="run-head" type="button" aria-expanded={open} onClick={toggle}>
         {head}
         <span className="run-go">
@@ -380,7 +388,7 @@ function About({ id, job, r, feed, reload }: { id: string; job: string; r: Agent
       <>
         <dt>Where</dt>
         <dd>
-          {p.cowork ? "The Claude app (Cowork)" : "Claude Code on the web"}
+          {p.cowork ? "Claude Desktop" : "Claude Code on the web"}
           {p.device ? `, using ${p.device}` : ""}
         </dd>
         {p.repos?.length ? (
@@ -485,7 +493,7 @@ function About({ id, job, r, feed, reload }: { id: string; job: string; r: Agent
   const anyButton = acts.includes("run") || acts.includes("pause") || acts.includes("stop") || !!r.url;
   return (
     <section className="card rail-card">
-      <h3 className="rail-h">About this routine</h3>
+      <h3 className="rail-h">Flow details</h3>
       <dl className="kv">
         <dt>Agent</dt>
         <dd>

@@ -88,7 +88,9 @@ try {
   const pipelines = async () => await request("/api/pipelines") as PipelineList;
   const whole = async (key: string) => await request(`/api/pipelines/${key}`) as PipelineWhole;
   const spots = async (key = ws.id): Promise<PipelineCheckout[]> => (await pipelines()).workspaces.find((w) => w.id === key).checkouts;
-  await until(async () => (await spots()).some((c) => c.online && c.agents.some((a) => a.id === "codex")), "No active Codex agent");
+  // This snapshot is also used for Second opinion below. The two runtimes
+  // announce themselves independently, in either order.
+  await until(async () => (await spots()).some((c) => c.online && ["codex", "claude"].every((id) => c.agents.some((a) => a.id === id))), "Codex and Claude must both be active");
   const [here] = await spots();
   const { machine, folder } = here;
   const query = `${endpoint}?machine=${machine}&folder=${folder}&view=`;
@@ -521,6 +523,8 @@ try {
   await request(query + "run&id=" + id, undefined, 404);
   await request(endpoint, start, 404);
   assert.deepEqual([await pipelines(), await history()], [{ workspaces: [], pipelines: [] }, { runs: [], unread: [] }]);
+  await request(`/api/pipeline-runs?machine=${machine}&history=1`, undefined, 404);
+  await request(`/api/pipeline-runs?machine=${machine}&history=1&id=${id}`, undefined, 404);
   const one = `/api/pipelines/${review.id}`;
   for (const to of [one, `${one}/versions`, `${endpoint}/found`]) await request(to, undefined, 404);
   for (const [to, body] of [[one, {}], [`${one}/use`, { version: review.live }], [`${one}/delete`, {}], [`${endpoint}/import`, { machine, folder, path: news.path }], ["/api/pipelines", { workspace: ws.id }]] as const) await request(to, body, 404);

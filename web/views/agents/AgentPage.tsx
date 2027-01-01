@@ -222,7 +222,7 @@ export function AgentPage() {
           {tabLink("files", "Files", files.length + awFiles)}
           {tabLink("skills", "Skills", skills.length)}
           {mine && mcpFrom && tabLink("mcp", "MCP", mcps.length)}
-          {hasRoutines && tabLink("routines", "Routines", (a.routines?.n || 0) + ours.length)}
+          {hasRoutines && tabLink("routines", "Flows", (a.routines?.n || 0) + ours.length)}
         </nav>
       </div>
     </section>

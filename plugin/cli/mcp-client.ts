@@ -79,8 +79,8 @@ export function createMcp() {
 
   return {
     // A tool's answer: { text, isError, structured }.
-    async call(server: string, tool: string, args: unknown, { root, timeout = CALL_MS }: { root?: string | null; timeout?: number } = {}): Promise<ToolAnswer> {
-      const r = await clientFor(server, root).call(tool, args as Record<string, unknown>, { timeout });
+    async call(server: string, tool: string, args: unknown, { root, timeout = CALL_MS, signal }: { root?: string | null; timeout?: number; signal?: AbortSignal } = {}): Promise<ToolAnswer> {
+      const r = await clientFor(server, root).call(tool, args as Record<string, unknown>, { timeout, signal });
       return { text: textOf(r.content), isError: r.isError, structured: r.structured };
     },
     async tools(server: string, { root }: { root?: string | null } = {}) {

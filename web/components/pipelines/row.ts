@@ -5,7 +5,7 @@ import type { CourseVisit, PipelineCourse } from "../../../plugin/shared/pipelin
 // What a row needs of a pipeline: a run has it on its thread (PipelineCourse), and one being edited has it too.
 export type Line = {
   start: string;
-  stages: { stage: string; name: string; agent?: string | null; gates: string[]; to: { stage: string; when?: string }[] }[];
+  stages: { stage: string; name: string; agent?: string | null; kind?: "code" | "approval" | "decide"; gates: string[]; to: { stage: string; when?: string }[] }[];
 };
 // A face: a step's agent, or the person at one of its approvals (`gate`: which of them). `c`: its column, from 0; `l`: its
 // line, 0 for the main one.
@@ -18,12 +18,12 @@ type Step = Line["stages"][number];
 export const stopKey = (stage: string, gate?: number) => (gate == null ? stage : `${stage}/${gate}`);
 const joinKey = (from: string, to: string) => `${from}>${to}`;
 // The last face of a step: its last approval's, or its own.
-const lastKey = (s: Step) => stopKey(s.stage, s.gates.length ? s.gates.length - 1 : undefined);
+const lastKey = (s: Step) => stopKey(s.stage, s.kind !== "approval" && s.gates.length ? s.gates.length - 1 : undefined);
 
 // Each step one column after the longest way there, its approvals right after it. The longest way through is the main
 // line, and what else there is goes under it, on a line that's free for as long as its own lines run.
 export function placed({ start, stages }: Line): Plan {
-  const by = new Map(stages.map((s, i) => [s.stage, { s, i, wide: 1 + s.gates.length }]));
+  const by = new Map(stages.map((s, i) => [s.stage, { s, i, wide: s.kind === "approval" ? 1 : 1 + s.gates.length }]));
   const next = (id: string) => [...new Set(by.get(id).s.to.map((e) => e.stage))].filter((x) => by.has(x));
   const reach = new Map<string, Set<string>>();
   for (const id of by.keys()) {
@@ -69,8 +69,8 @@ export function placed({ start, stages }: Line): Plan {
   const joins: Join[] = [];
   for (const s of stages) {
     const [c, l] = [cols.get(s.stage), lines.get(s.stage)];
-    stops.push({ key: s.stage, stage: s.stage, name: s.name, agent: s.agent, c, l });
-    s.gates.forEach((name, gate) => {
+    stops.push({ key: s.stage, stage: s.stage, name: s.name, agent: s.agent, ...(s.kind === "approval" ? { gate: 0 } : {}), c, l });
+    if (s.kind !== "approval") s.gates.forEach((name, gate) => {
       stops.push({ key: stopKey(s.stage, gate), stage: s.stage, gate, name, c: c + gate + 1, l });
       const from = stopKey(s.stage, gate ? gate - 1 : undefined);
       joins.push({ key: joinKey(from, stopKey(s.stage, gate)), from, to: stopKey(s.stage, gate), when: [], over: false });
@@ -91,7 +91,7 @@ export function placed({ start, stages }: Line): Plan {
 export function withBacks(c: PipelineCourse, plan: Plan): Plan {
   const joins = new Map(plan.joins.map((j) => [j.key, j]));
   for (const v of c.visits) v.decisions.forEach(({ to }, i) => {
-    const from = stopKey(v.stage, i);
+    const from = c.stages.find((s) => s.stage === v.stage)?.kind === "approval" ? v.stage : stopKey(v.stage, i);
     if (to && !joins.has(joinKey(from, to))) joins.set(joinKey(from, to), { key: joinKey(from, to), from, to, when: [], over: true });
   });
   return { ...plan, joins: [...joins.values()] };
@@ -129,9 +129,9 @@ export function ways(c: PipelineCourse): { taken: Set<string>; live: string } {
   for (const v of c.visits) {
     const s = steps.get(v.stage);
     if (!s) continue;
-    if (v.reported && s.gates.length) taken.add(joinKey(v.stage, stopKey(v.stage, 0)));
+    if (s.kind !== "approval" && v.reported && s.gates.length) taken.add(joinKey(v.stage, stopKey(v.stage, 0)));
     v.decisions.forEach((d, i) => {
-      if (d.to) taken.add((came = joinKey(stopKey(v.stage, i), d.to)));
+      if (d.to) taken.add((came = joinKey(s.kind === "approval" ? v.stage : stopKey(v.stage, i), d.to)));
       else if (!d.rejected && i + 1 < s.gates.length) taken.add(joinKey(stopKey(v.stage, i), stopKey(v.stage, i + 1)));
     });
     const to = v.edge == null ? "" : s.to[v.edge]?.stage;

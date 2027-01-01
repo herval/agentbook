@@ -66,7 +66,14 @@ export async function factory(path: string, revision: string, files: FactoryFile
       const parsed = resource(kind, file, await files.read(file));
       if (parsed.data.extends) needs("Shared components");
       const { [MODE]: mode, ...rest } = parsed.data;
-      if ((kind === "factory" || kind === "worker") && extended(kind === "worker" ? rest : parsed.data)) needs("Factory extensions");
+      if (kind === "worker" && extended(rest)) needs("Factory extensions");
+      if (kind === "factory") {
+        const copy = structuredClone(parsed.data);
+        for (const step of Object.values<Fields>(copy.blueprint?.stages || {})) {
+          if (typeof step["x-agentbook-worktree"] === "boolean") delete step["x-agentbook-worktree"];
+        }
+        if (extended(copy)) needs("Factory extensions");
+      }
       if (kind === "worker" && mode != null && !isMode(mode)) needs(`Mode · ${String(mode).slice(0, 60)}`);
       return parsed;
     } catch (e) {
@@ -160,6 +167,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
       if (gates.some((g) => /^\d+$/.test(g.name))) needs("Numeric approval names");
       p.gates += gates.length;
       const row: Scope["stages"][number] = {
+        ...(s["x-agentbook-worktree"] === true ? { worktree: true } : {}),
         id, name: s.displayName || id, worker: s.worker || worker, description: s.description,
         inputs: s.inputs, outputs: s.outputs, gates, to: edges(id, s.to),
       };

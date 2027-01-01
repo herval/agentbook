@@ -3,7 +3,7 @@
 
 import path from "node:path";
 import { detailFor, pageFor, viewFor } from "../policy.ts";
-import { feedOf, feedParams } from "../feed.ts";
+import { feedOf, feedParams, placeOf } from "../feed.ts";
 import { briefArtifact, rowOf, sideOf, type KeptRows, type Side } from "../side.ts";
 import { namesNear, namesUsed } from "../names.ts";
 import { workspacesOf } from "../feed.ts";
@@ -19,9 +19,10 @@ import { taskRole } from "../core/may.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
+import { openFlowRuns } from "../flow-runs.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
 import { WAKE_SHOWN_MS, wakes, wakesNow } from "../../plugin/shared/reducers/launches.ts";
-import { goingOn, isRun } from "../../plugin/shared/routine-feed.ts";
+import { goingOn, isRun, routinePosts } from "../../plugin/shared/routine-feed.ts";
 import { conversationOf, liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { latestFirst } from "../../plugin/shared/times.ts";
 import { CHECK_ROWS, checkKept } from "../../plugin/shared/touched.ts";
@@ -34,7 +35,7 @@ import type { StartArgs } from "../storage/relay.ts";
 import type { PageSeen } from "../policy.ts";
 import { lastSaid } from "../../plugin/shared/last-said.ts";
 import type { CodeRun, FileRecord, Iso, Launch, Message, Message as StoredMessage, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
-import { accounts, commit, relay, state } from "../core/state.ts";
+import { accounts, commit, relay, state, store } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { sayPlaces, startsHeld } from "../core/reach.ts";
 import { agentRef, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, stepTurn, tookOver, viewerName, agentOfPost } from "../core/refs.ts";
@@ -199,6 +200,7 @@ export interface View {
   images?: ReturnType<typeof images.summary>;
   boxes?: ReturnType<typeof boxesFor>;
   routines?: ReturnType<typeof routinesOf>;
+  flow_runs?: ReturnType<typeof openFlowRuns>;
   github?: "connector" | null;
   preview?: string;
   // For this page's own person: what wants a look in how it links their machines (server/mesh.ts status), or null.
@@ -321,7 +323,7 @@ export function addedFor(req: Viewer): BellLine[] {
     if (!p || keptOff(u.id, p.id)) continue;
     const gone = state.auto_archived?.[p.id];
     if (x.kind === "pr" && x.pr?.kind === "merged" && gone && !gone.skipped && Date.parse(gone.at) > since) continue;
-    out.push({ kind: "news", news: x.kind, id: p.id, title: titleOf(p.s), emoji: null, by: null, at: x.at, text: bellLine(x), agent: relay.idOf(p.D, p.s.agent), label: p.s.label || null, ...(x.verdict ? { verdict: x.verdict } : {}), ...(x.mins ? { mins: x.mins } : {}), ...(x.pr ? { pr: x.pr } : {}), ...(x.link ? { link: x.link } : {}) });
+    out.push({ kind: "news", news: x.kind, id: p.id, title: titleOf(p.s), emoji: null, by: null, at: x.at, text: x.key?.startsWith("replaced|") && p.s.pipeline ? `${x.text} ${({ running: "Running", waiting: "Needs you", failed: "Failed", stopped: "Stopped", succeeded: "Completed", rejected: "Rejected", replaced: "Replaced" })[p.s.pipeline.status]}.` : bellLine(x), agent: relay.idOf(p.D, p.s.agent), label: p.s.label || null, ...(x.verdict ? { verdict: x.verdict } : {}), ...(x.mins ? { mins: x.mins } : {}), ...(x.pr ? { pr: x.pr } : {}), ...(x.link ? { link: x.link } : {}) });
   }
   // And what other parts keep (../core/bell.ts): someone elsewhere naming you.
   for (const fn of bellSources) out.push(...fn(u, since, cleared));
@@ -342,13 +344,13 @@ const heldOf = (D: Device) => relay.waiting(D).filter((c) => !COMMANDS[c.kind]?.
 // viewer. And a run still starting, unless it couldn't start.
 function quietIn(v: View): Set<string> {
   const off = new Set<string>();
-  if (!Object.values(state.routines).some((r) => r.feed === false) && ![...relay.devices.values()].some((D) => Object.values(D.store.state.agents).some((a) => a.feed_off))) return off;
+  if (!Object.values(state.pipelines).some((p) => p.feed === false) && !Object.values(state.routines).some((r) => !routinePosts(r)) && ![...relay.devices.values()].some((D) => Object.values(D.store.state.agents).some((a) => a.feed_off))) return off;
   const rows = new Map(v.sessions.map((s) => [s.id, s]));
   const going = goingOn(state);
   const over = tookOver();
   // Only a routine's run, one a routine goes on in, or one that took another over can be (quietThread): of thousands, few.
   // Someone else's says less of itself, so each of those is asked.
-  const maybe = (s: ThreadRow) => s.mine === false || !!(s.routine || s.run || s.cron) || going.has(s.id) || over.has(s.id);
+  const maybe = (s: ThreadRow) => s.mine === false || !!(s.routine || s.run || s.cron || s.pipeline) || going.has(s.id) || over.has(s.id);
   const quiet = new Set(v.sessions.filter((s) => {
     const p = maybe(s) ? postRef(s.id) : null;
     return !!p && quietThread(p.D, p.s, going, over);
@@ -375,7 +377,7 @@ function quietIn(v: View): Set<string> {
     if (s.pinned || (postRef(s.id)?.s.wrote || "") > at || (s.effective === "needs" && s.mine !== false)) shown.add(run);
   }
   for (const [id, run] of under) if (!shown.has(run)) off.add(id);
-  for (const l of v.launches) if (!l.error && isRun(l as Launch) && state.routines[l.routine.id]?.feed === false) off.add(l.id);
+  for (const l of v.launches) if (!l.error && isRun(l as Launch) && routinePosts(state.routines[l.routine.id]) === false) off.add(l.id);
   return off;
 }
 
@@ -705,6 +707,8 @@ export function viewForReq(req: Viewer, keep = true): View {
   v.boxes = req.user ? boxesFor(req.user.id) : [];
   // Everything agentbook runs on a schedule for them (routines.ts). A page's are on the page too.
   v.routines = req.user ? routinesOf(req.user.id, { archived: true }).filter((r) => agentSeesRoutine(req.user, state.routines[r.id])) : [];
+  v.flow_runs = req.user && agent === undefined ? openFlowRuns(v, state.routine_runs, (id) => postRef(id)?.s,
+    (rid, field, value) => store.tables.runs.dispatched(rid, field, value)) : [];
   // Whether GitHub is read as you here (for your workspaces' pull requests): through your GitHub connector. Null:
   // connect GitHub first.
   v.github = req.user && ghFor(req.user.id) ? "connector" : null;
@@ -898,13 +902,33 @@ function boardCard(card: ThreadCard): ThreadCard {
 // The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card; a thread still
 // starting; a page; a contact's from elsewhere. `behind(key)`: the card's key of the thread behind a post on it, which
 // may be no card of this feed itself (it's archived, or filtered out). `live(id)`: what a thread is doing this moment.
-export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx: PushMemo = {}) {
+let dirtyRuns = true;
+store.onChange((op) => {
+  if (op.t === "routine.run" || op.t === "routine.restore" || op.t === "record.put" && op.kind === "routines") dirtyRuns = true;
+});
+function resultCards(v: View, params: ReturnType<typeof feedParams>, window: { after?: string; n: number }, terms: string[]) {
+  if (!params.feed || params.people || params.order === "inbox" || Object.values(params.scope).some((s) => s.length)) return;
+  const scripts = v.routines?.filter((r) => r.feed && r.kind === "code" && !r.thread && !r.archived);
+  if (!scripts?.length) return;
+  if (dirtyRuns) {
+    store.checkpoint();
+    dirtyRuns = false;
+  }
+  const cursor = window.after && placeOf(window.after);
+  const same = cursor && cursor[0] === (params.sort === "needs" ? "3" : "1");
+  return store.tables.runs.results(scripts, {
+    oldest: params.sort === "oldest", n: params.board || !["all", "posts"].includes(params.filter) ? 0 : window.n + 1,
+    terms, ...(same ? { after: cursor[2], id: cursor[5].startsWith("result:") ? cursor[5].slice(7) : "" } : {}),
+  });
+}
+export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx: PushMemo = {}, window: { after?: string; n: number } = { n: 100 }) {
   const v = viewOnce(req, ctx);
   const words = searchWords(params.q).slice(0, 10);
   const searches = (ctx.searches ||= new Map());
   const asked = `${req.user.id}\n${words.join(" ")}`;
   if (words.length && !searches.has(asked)) searches.set(asked, feedMessageHits(req, words) ?? searchMessages(words, messagesSeen(req)));
-  const f = feedOf(v, params, { messages: words.length ? searches.get(asked) : null, theirs: params.feed || params.people ? theirFeeds.flatMap((fn) => fn(req)) : [] });
+  const results = req.user.as ? undefined : resultCards(v, params, window, words);
+  const f = feedOf(v, params, { results, messages: words.length ? searches.get(asked) : null, theirs: params.feed || params.people ? theirFeeds.flatMap((fn) => fn(req)) : [] });
   const byKey = new Map(f.list.map((it) => [it.key, it]));
   const whole = cardsIn(req, v, ctx);
   const card: typeof whole = params.board ? (x) => boardCard(whole(x)) : whole;

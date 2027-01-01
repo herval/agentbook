@@ -1,12 +1,26 @@
 // When a routine runs, picked: manually, hourly, daily, weekdays, weekly, every so often, or a cron, with the time,
 // day or interval each takes. `f` is the form's schedule (routines.ts formSchedule); `set` changes part of it.
 import { scheduleText } from "../../../plugin/shared/routines.ts";
+import type { RoutineSchedule } from "../../../plugin/shared/types.ts";
 import type { RoutineForm } from "../../lib/types.ts";
-import { RT_HOWS, WEEKDAYS } from "./routines.ts";
+import { formSchedule, RT_HOWS, WEEKDAYS } from "./routines.ts";
 
-export type SchedForm = Pick<RoutineForm, "how" | "time" | "day" | "every" | "expr">;
+const units = { m: 60e3, h: 3600e3, d: 864e5 };
+export type SchedForm = Pick<RoutineForm, "how" | "time" | "day" | "every" | "expr"> & { unit?: keyof typeof units };
 
-export function SchedulePicker({ f, set, on }: { f: SchedForm; set: (p: Partial<SchedForm>) => void; on?: boolean }) {
+// A flow keeps elapsed intervals distinct from cron, including a cron with an offset.
+// Older drafts store the number of minutes without a unit.
+export function flowSchedule(s: RoutineSchedule | null): SchedForm {
+  const form = formSchedule(s);
+  if (!s || form.how !== "every") return form;
+  if (s.kind === "cron") return { ...form, how: "cron", expr: s.expr };
+  const unit = s.everyMs % units.d === 0 ? "d" : s.everyMs % units.h === 0 ? "h" : "m";
+  return { ...form, every: String(s.everyMs / units[unit]), unit };
+}
+
+export const intervalMs = (f: SchedForm) => Math.round(Number(f.every) * units[f.unit || "m"]);
+
+export function SchedulePicker({ f, set, on, flow }: { f: SchedForm; set: (p: Partial<SchedForm>) => void; on?: boolean; flow?: boolean }) {
   const time = (
     <label className="rtf-mini">
       <span>at</span>
@@ -31,7 +45,17 @@ export function SchedulePicker({ f, set, on }: { f: SchedForm; set: (p: Partial<
         {time}
       </>
     ),
-    every: (
+    every: flow ? (
+      <div className="rtf-mini">
+        <input id="flow-every" aria-label="Every" type="number" inputMode="decimal" step="any" min={units.m / units[f.unit || "m"]}
+          value={f.every} onChange={(e) => set({ every: e.target.value })} />
+        <select aria-label="Interval unit" value={f.unit || "m"} onChange={(e) => set({ unit: e.target.value as SchedForm["unit"] })}>
+          <option value="m">{Number(f.every) === 1 ? "minute" : "minutes"}</option>
+          <option value="h">{Number(f.every) === 1 ? "hour" : "hours"}</option>
+          <option value="d">{Number(f.every) === 1 ? "day" : "days"}</option>
+        </select>
+      </div>
+    ) : (
       <label className="rtf-mini">
         <span>every</span>
         <select aria-label="Every" value={String(f.every)} onChange={(e) => set({ every: e.target.value })}>
@@ -60,6 +84,7 @@ export function SchedulePicker({ f, set, on }: { f: SchedForm; set: (p: Partial<
             {l}
           </button>
         ))}
+        {flow && <button type="button" className={`pill${f.how === "watch" ? " is-on" : ""}`} onClick={() => set({ how: "watch" })}>Watch</button>}
         {f.how === "cron" ? (
           <button className="pill is-on" type="button">
             Cron

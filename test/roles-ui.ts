@@ -44,7 +44,7 @@ try {
   // ---------- what each is shown of it ----------
   // What's on the page to press or type in, by its name, outside the app's own bar and sidebar.
   const CONTROLS = `[...document.querySelectorAll('button, a.btn, input, textarea, select, [contenteditable]')].filter((e) => !e.closest('header.top, nav, .install-bar') && e.checkVisibility() && e.getAttribute('contenteditable') !== 'false').map((e) => (e.isContentEditable ? 'types in ' : '') + (e.getAttribute('aria-label') || e.textContent.trim() || e.title || e.placeholder || e.className))`;
-  const CHANGES = /^(types in (?!Comment|Reply)|Edit|Archive|Share|Upload|Tidy|Ask|Aa|How it looks|Add (a block|instructions|someone|a )|Keep it up to date|Drag|Restore|Undo v|Rename|Accept|Reject|Delete|Resolve|New thread|What @|What they can do|Take @|Invite|Change)/;
+  const CHANGES = /^(types in (?!Comment|Reply)|Edit|Archive|Share|Upload|Tidy|Ask|Aa|How it looks|Add (a block|instructions|someone|a )|New flow|Drag|Restore|Undo v|Rename|Accept|Reject|Delete|Resolve|New thread|What @|What they can do|Take @|Invite|Change)/;
   const hash = (kind: string, tab = "") => `#/${kind === "doc" ? "notes" : "pages"}/${made[kind]}${tab && `/${tab}`}`;
   type Tab = Awaited<ReturnType<typeof t.openTab>>;
   const tabs: Record<string, Tab> = {};

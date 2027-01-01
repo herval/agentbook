@@ -41,10 +41,11 @@ export const request = (loc: At, view: string, extra: Record<string, string> = {
 // A machine's runs. Without a workspace, those in all of them.
 export const runsOn = (machine: string, { workspace = "", before = "", filter = "" }) => `/api/pipeline-runs?${new URLSearchParams({ machine, workspace, before, filter })}`;
 export const href = (loc: Location, page: Pick<PipelinePage, "run" | "make"> = {}) => pipelinesHref({ workspace: loc.workspace, ...address(loc), ...page });
-export const pipelineAt = (id: string, loc?: Location) => pipelinesHref({ pipeline: id, ...(loc ? address(loc) : {}) });
+export const pipelineAt = (id: string, loc?: Location) => `#/flows/pipeline:${encodeURIComponent(id)}${loc ? `?${new URLSearchParams(address(loc))}` : ""}`;
 
 export const labels: Record<PipelineStatus, string> = {
   running: "Running", waiting: "Needs you", succeeded: "Completed", failed: "Failed", stopped: "Stopped", rejected: "Rejected",
+  replaced: "Replaced", skipped: "Skipped",
 };
 
 /* ---------- what's sent ---------- */
@@ -121,29 +122,39 @@ export function useHere() {
 
 // Limit simultaneous reads across checkouts. The order of the results follows
 // the URLs, never the order machines answer in. Only live runs need another read.
-export function useReads<T>(urls: string[], interval?: (v: T) => number, again = false) {
+export function useReads<T>(urls: string[], interval?: (v: T) => number, again = false, paginate = false) {
   const key = JSON.stringify(urls);
   const [rev, setRev] = useState(0);
   const [batch, set] = useState<{ key: string; answers: Answer<T>[] }>();
-  const refresh = () => setRev((n) => n + 1);
+  // Local to a mounted history. Extending one cursor mustn't reset all the
+  // other lists or repeatedly fetch the prefix of a long run history.
+  const [pages, setPages] = useState(() => new Map<string, Answer<T>>());
+  const loaded = useRef(new Set<string>());
+  const refresh = () => { loaded.current.clear(); setRev((n) => n + 1); };
   const before = (url: string) => (again ? (last.get(url) as T | undefined) : undefined);
   useEffect(() => {
     if (!urls.length) return;
     const controller = new AbortController();
     const timers = new Set<number>();
-    const queue = urls.map((_, i) => i);
+    const queue = urls.map((_, i) => i).filter((i) => !paginate || !loaded.current.has(urls[i]));
     let active = 0;
     const reload = () => {
       if (!document.hidden) refresh();
     };
     function pump() {
-      if (controller.signal.aborted || (interval && document.hidden)) return;
+      if (controller.signal.aborted) return;
       while (queue.length && active < 3) {
         active++;
         void load(queue.shift()!);
       }
     }
     function update(i: number, result: Answer<T>) {
+      if (paginate) {
+        const url = urls[i];
+        loaded.current.add(url);
+        setPages((prev) => new Map(prev).set(url, result.error ? { data: prev.get(url)?.data, ...result } : result));
+        return;
+      }
       set((prev) => {
         const answers = prev?.key === key ? prev.answers.slice() : [];
         answers[i] = result.error ? { data: answers[i]?.data ?? before(urls[i]), ...result } : result;
@@ -173,13 +184,16 @@ export function useReads<T>(urls: string[], interval?: (v: T) => number, again =
       if (next) {
         const timer = window.setTimeout(() => {
           timers.delete(timer);
+          // Only pause polling. A mounted library needs every source even
+          // when another window is focused. Visibility resumes via reload.
+          if (document.hidden) return;
           queue.push(i);
           pump();
         }, next);
         timers.add(timer);
       }
     }
-    if (interval) document.addEventListener("visibilitychange", reload);
+    if (interval || paginate) document.addEventListener("visibilitychange", reload);
     window.addEventListener(SAVED, refresh);
     pump();
     return () => {
@@ -190,6 +204,7 @@ export function useReads<T>(urls: string[], interval?: (v: T) => number, again =
     };
   }, [key, rev]);
   const answers = urls.map((url, i): Answer<T> | undefined => {
+    if (paginate) return pages.get(url);
     const now = batch?.key === key ? batch.answers[i] : undefined;
     const data = now ? undefined : before(url);
     return now || (data && { data, old: true });

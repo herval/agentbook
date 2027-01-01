@@ -18,7 +18,7 @@ import { goesInReply, isPicture, lifeKept, lifeOf } from "./life.ts";
 import { isCorrupt, Storage, STORAGE_FILE } from "./storage.ts";
 import { REWRITE } from "./storage/store.ts";
 import { HOME } from "./home.ts";
-import { applyRoutine, mergeRoutineOk, routineCodeGains } from "./routines.ts";
+import { applyRoutine, mergeRoutineOk, routineCodeGains, takesFlowCopy } from "./routines.ts";
 import { applyPipeline } from "./saved-pipelines.ts";
 import { plainMentions } from "./mentions.ts";
 import { applyPage, pageOfPost, pageSummary, postPages } from "./pages.ts";
@@ -118,6 +118,7 @@ export function recordsOfOp(op: { t: string }): [RecordKind, string][] {
   const by = BY_OP[op.t] || BY_PREFIX[op.t.slice(0, op.t.indexOf("."))];
   const out: [RecordKind, string][] = by && typeof o[by[1]] === "string" ? [[by[0], o[by[1]] as string]] : [];
   if ((op.t === "group.post" || op.t === "group.item") && typeof o.left === "string" && o.left !== o.gid) out.push(["groups", o.left]);
+  if ((op.t === "routine.run" || op.t === "routine.result") && o.write) out.push(["pages", (o.write as { pid: string }).pid]);
   return out;
 }
 // The rows that hang off each kind of record, by the field that names it.
@@ -133,14 +134,17 @@ export const sameRow = (a: Record<string, unknown>, b: Record<string, unknown>):
 // threads (`posts`) are kept as group_posts, not on it: a later copy's are all it has, one as new adds the ones it
 // lacks. A thread of your own keeps the messages of both copies. A note is put together before it gets here
 // (notes-hubs.ts), and how much has happened on it only goes up.
-function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso) {
+function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso, coldRun: (id: string) => Record<string, unknown> | undefined) {
   const recs = state[op.kind] as Record<string, { changed?: string }> | undefined;
   if (!recs) return;
   const here = recs[op.id];
   const got = { ...op.record } as { changed?: string; posts?: unknown };
   const posts = op.kind === "groups" ? got.posts : undefined;
   if (op.kind === "groups") delete got.posts;
-  const newer = !!op.record && (!here || String(got.changed || "") >= String(here.changed || ""));
+  const flow = op.kind === "routines" ? takesFlowCopy(state.routines[op.id], op.record, op.from)
+    : op.kind === "pipelines" ? takesFlowCopy(state.pipelines[op.id], op.record, op.from) : undefined;
+  if (flow === false) return;
+  const newer = flow || (!!op.record && (!here || String(got.changed || "") >= String(here.changed || "")));
   const later = newer && (!here || String(got.changed || "") > String(here.changed || ""));
   if (op.record && op.kind === "talks" && here) recs[op.id] = mergeTalk(here as Talk, { ...got, id: op.id } as Talk) as never;
   // Marks: each from the copy that set it later.
@@ -153,9 +157,20 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
     if (!rows?.length || !Array.isArray(state[part])) continue;
     const list = state[part] as unknown as Record<string, unknown>[];
     const at = new Map(list.map((r) => [String(r.id), r]));
+    function lookup(id: string) {
+      if (part === "routine_runs" && !at.has(id)) {
+        const older = coldRun(id);
+        if (older) {
+          at.set(id, older);
+          list.push(older);
+        }
+      }
+      return at.get(id);
+    }
     for (const r of rows) {
-      const mine = at.get(String(r.id));
-      if (mine && sameRow(mine, r)) {
+      const mine = lookup(String(r.id));
+      if (mine && sameRow(mine, r) && (part !== "routine_runs" || mine[field] === op.id)) {
+        if (part === "routine_runs" && !mine.pending && r.pending) continue;
         if (part === "routine_code" && mine[field] === op.id) {
           const ok = mergeRoutineOk(mine.ok as RoutineOk | null, r.ok as RoutineOk | null);
           if (op.exact) {
@@ -168,7 +183,7 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
           continue;
         }
         // In place, keeping its place in the list (and its table's), and written again.
-        if (op.exact && mine[field] === op.id) {
+        if ((op.exact || (part === "routine_runs" && mine.pending && !r.pending)) && mine[field] === op.id) {
           const id = mine.id;
           for (const k of Object.keys(mine)) delete mine[k];
           Object.assign(mine, r, { [field]: op.id, id, [REWRITE]: true });
@@ -176,7 +191,7 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
         continue;
       }
       const row = { ...r, [field]: op.id, ...(mine ? { id: `${r.id}~${Date.parse(String(r.at)) || 0}` } : {}) };
-      if (mine && at.has(String(row.id))) continue;
+      if (mine && lookup(String(row.id))) continue;
       list.push(row);
       at.set(String(row.id), row);
     }
@@ -447,10 +462,31 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "routine.fix":
       case "routine.memo":
       case "routine.run":
+      case "routine.dispatch":
+      case "routine.result":
+      case "routine.decision":
       case "routine.archive":
       case "routine.restore":
       case "routine.remove":
+        // A standalone script's run id is also its dashboard receipt. Admit
+        // only the first result for a pending start, before touching either
+        // record. Pending rows stay in memory, completed ones can be on disk.
+        if (op.t === "routine.run" && op.run?.id) {
+          const id = op.run.id;
+          const prior = state.routine_runs.find((x) => x.id === id) ?? tables.coldRun(id);
+          if (prior && (prior.routine !== op.rid || !prior.pending || op.run.pending)) return;
+        }
+        if (op.t === "routine.result" || op.t === "routine.decision") {
+          const cached = state.routine_runs.find((x) => x.id === op.id && x.routine === op.rid);
+          const run = cached ?? tables.coldRun(op.id);
+          if (run?.routine !== op.rid || run.receipts?.[op.attempt]) return;
+          if (!cached) state.routine_runs.unshift(run);
+        }
+        if ((op.t === "routine.run" || op.t === "routine.result") && op.write && state.routines[op.rid]?.page === op.write.pid) {
+          applyPage(state, op.write, now);
+        }
         applyRoutine(state, op, now); // routines.ts
+        if (state.routines[op.rid]?.generation) state.routines[op.rid].serial = op.seq;
         break;
       case "group.create":
       case "group.edit":
@@ -498,6 +534,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "pipeline.use":
       case "pipeline.remove":
         applyPipeline(state, op, now); // saved-pipelines.ts
+        if (state.pipelines[op.pid]?.generation) state.pipelines[op.pid].serial = op.seq;
         break;
       case "task.item":
       case "task.pr":
@@ -549,7 +586,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
         break;
       }
       case "record.put":
-        putRecord(state, op, now);
+        putRecord(state, op, now, (id) => tables.coldRun(id));
         break;
       // Logged only to go up to the server (ops.ts's WorkOp, AuditOp); no state here.
       case "post.steps":

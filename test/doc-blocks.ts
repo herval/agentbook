@@ -207,14 +207,27 @@ The end.
   await sleep(300);
   await tab.shot("doc-keep");
   await tab.click(".nt-keep-h .btn:last-child");
-  check(!!(await until(() => tab.js(`document.querySelector(".rtf")?.textContent.includes("Blocks") && document.querySelector(".rtf input[name=name]")?.value`), 5000)), "Keep it up to date opens a new routine linked to it", await tab.js(`document.querySelector(".rtf")?.textContent`));
-  const routine = (await req("POST", "/api/routines", { cookie, body: { name: "Keep Blocks", prompt: "Bring it up to date.", schedule: "0 9 * * *", agent: "claude", links: [{ kind: "note", id }] } })) as { status: number; error?: string; links?: object[]; id: string };
-  check(routine.status === 200, "a routine keeps a doc", routine.error);
+  const draft = `document.querySelector(".flow-edit")`;
+  check(!!(await until(() => tab.js(`${draft}?.querySelector(".flow-links")?.textContent.includes("Blocks")
+    && ${draft}.querySelector('[data-f="flow"]')?.value.includes("Blocks") && ${draft}.querySelector('[data-f="prompt"]')?.value`), 8000)),
+    "New flow uses the common editor with the doc, name and instructions", await tab.js(`${draft}?.textContent`));
+  await tab.click(".flow-edit .pw-ehead .btn--dark");
+  check(!!(await until(() => tab.js('document.querySelector(".flow-review")?.innerText.includes("Save and enable")'), 5500)),
+    "Review shows the first start before enabling the schedule", await tab.js('document.querySelector("main")?.innerText'));
+  await tab.shot("flow-review");
+  await tab.click(".flow-review .btn--dark");
+  const routine = await until(async () => {
+    const list = await req("GET", "/api/routines", { cookie });
+    return list.routines?.find((r) => r.links.some((l) => l.kind === "note" && l.id === id));
+  }, 8000);
+  check(!!routine, "Save and enable keeps the prefilled doc link", await tab.js('document.querySelector("main")?.innerText'));
+  if (!routine) throw Error("Linked flow missing");
+  await tab.go(`#/flows/${routine.id}?view=edit`);
+  check(!!await until(() => tab.js(`${draft}?.querySelector(".flow-links")?.textContent.includes("Blocks")`), 6000), "the saved link reopens in the editor");
   const not = (await req("POST", "/api/routines", { cookie, body: { name: "No", prompt: "x", schedule: "0 9 * * *", agent: "claude", links: [{ kind: "note", id: "nope" }] } })) as { status: number; error?: string };
   check(not.status === 404, "and only one that's there", not.error);
-  await tab.js(`document.querySelector(".rtf-foot .btn--line")?.click()`);
   await tab.go(`#/notes/${id}`);
-  check(!!(await until(() => tab.js(`/Keep Blocks/.test(document.querySelector(".nt-routines")?.textContent || "")`), 5000)), "which the doc shows at its foot", await tab.js(`document.querySelector(".nt-keep")?.textContent`));
+  check(!!(await until(() => tab.js(`document.querySelector(".nt-routines a")?.hash === "#/flows/${routine.id}"`), 5000)), "the doc links back to the same flow", await tab.js(`document.querySelector(".nt-keep")?.textContent`));
 
   // Archived, what keeps it goes with it, and comes back with it.
   const kept2 = async () => ((await req("GET", "/api/routines", { cookie })) as { routines: { id: string; archived?: { note?: string } | null }[] }).routines.find((r) => r.id === routine.id)?.archived;

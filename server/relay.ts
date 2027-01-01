@@ -51,7 +51,7 @@ const EXPIRES_SCALE = Number(process.env.AGENTBOOK_EXPIRES_SCALE || 1);
 
 // The ids in a view, by the fields they're in (as the page reads them), and what's left as it is: data an agent
 // wrote, and what a driver says about itself.
-const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of", "over", "lead"]);
+const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of", "over", "lead", "replaces", "replacedBy", "waitingFor"]);
 const SKIP = new Set(["steps", "plan", "rt", "skills", "live", "diffs", "changes", "widgets", "snapshot", "attachments", "data", "loops", "prs", "stats", "context", "skill_uses", "mcps", "mcp_uses", "routines", "pipelines", "workspace", "models", "link", "drivers", "updates", "runs"]);
 
 // `work`: where a post's work goes (server/work.ts), kept apart from the machine's store. `blobOk(D, sha)`: whether

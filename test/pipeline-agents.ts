@@ -439,8 +439,11 @@ maker.turn("claude-1", true);
 maker.turn("claude-1");
 maker.step("claude-1", "It is too dark", 1);
 // Its second step reaches a thread that's there, by a message the machine forgets an hour after it was taken.
-maker.ack();
+assert.equal(maker.read().waitingFor, maker.args.id, "the writer still owns the previous visit");
 maker.turn("codex-1", true);
+maker.sweep();
+await new Promise<void>((resolve) => setImmediate(resolve));
+maker.ack();
 maker.turn("codex-1");
 assert.match(maker.sweep(), /^draft · codex · running$/);
 const { version: before, message } = maker.read();
@@ -506,6 +509,9 @@ await go();
 for (const [i, post] of ["codex-1", "codex-2", "open-1"].entries()) {
   mixed.up(post, String(mixed.started[i].lid));
   mixed.step(post, "Done");
+  mixed.turn(post, true);
+  mixed.api().reap();
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 assert.deepEqual(mixed.started.map((s) => [s.agent, s.mode, s.effort, s.model, s.locked]), [
   ["codex", "full", "high", undefined, true], ["spare", "full", "high", undefined, true], ["open", "ask", undefined, "anthropic/claude-sonnet-5-6", true],
@@ -521,6 +527,9 @@ await plain.go();
 for (const [i, post] of ["codex-1", "codex-2"].entries()) {
   plain.up(post, String(plain.started[i].lid));
   plain.step(post, "Done");
+  plain.turn(post, true);
+  plain.api().reap();
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 assert.deepEqual([plain.started[2].agent, plain.started[2].mode], ["open", "ask"]);
 console.log("PASS  each step runs on an agent, a model, an effort and a mode of its own");

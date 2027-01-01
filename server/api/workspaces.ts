@@ -386,7 +386,8 @@ export function forgetPipeline(p: SavedPipeline) {
 }
 export function removePipeline(p: SavedPipeline) {
   forgetPipeline(p);
-  commit({ t: "pipeline.remove", pid: p.id });
+  if (p.generation) commit({ t: "pipeline.save", pid: p.id, owner: p.owner, workspace: p.workspace, archived: true });
+  else commit({ t: "pipeline.remove", pid: p.id });
 }
 // A workspace is deleted, here or on another page of its owner's (api/mesh.ts). Its pipelines stay with another one of the
 // same repository or folder: one of the same machine first, as that one's own page has no other's (server/records.ts).

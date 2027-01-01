@@ -53,8 +53,7 @@ const MY_TABS: [string, string][] = [
   ["threads", "Threads"],
   ["workspaces", "Workspaces"],
   ["agents", "Agents"],
-  ["routines", "Routines"],
-  ["pipelines", "Pipelines"],
+  ["flows", "Flows"],
   ["machines", "Machines"],
   ["contacts", "Contacts"],
 ];
@@ -275,9 +274,9 @@ export function PersonPage() {
         </div>
         <nav className="tabs" aria-label="Profile" ref={tabs}>
           {(me ? MY_TABS : contact ? [...PERSON_TABS, SEES_TAB] : PERSON_TABS).map(([k, label]) => (
-            <a key={k} className={tab === k ? "is-on" : ""} href={href(k)}>
+            <a key={k} className={tab === k ? "is-on" : ""} href={k === "flows" ? "#/flows" : href(k)}>
               {label}
-              {n(k)}
+              {k !== "flows" && n(k)}
             </a>
           ))}
           {me && (

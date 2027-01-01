@@ -82,6 +82,8 @@ interface PrepareOpts {
   branch?: string;
   fresh?: boolean;
   base?: string;
+  // A flow's immutable start commit. Never interpret an untrusted ref as an option.
+  commit?: string;
   prompt?: string;
   // The label of the session working in the folder, or none.
   busy?: string | false | null;
@@ -92,7 +94,8 @@ export interface Prepared {
   branch: string | null;
   make?: (progress?: Progress) => Promise<string>;
 }
-export async function prepare({ root, worktree = false, branch = "", fresh = false, base = "", prompt = "", busy = false }: PrepareOpts): Promise<Prepared> {
+export async function prepare({ root, worktree = false, branch = "", fresh = false, base = "", commit = "", prompt = "", busy = false }: PrepareOpts): Promise<Prepared> {
+  if (commit && (!worktree || branch || base || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit))) throw Error("Choose a commit for the new worktree.");
   const repo = path.basename(root);
   const info = await branches(root);
   if (!info) throw new Error(`${repo} isn't a git checkout, so it has no branches to pick from.`);
@@ -129,7 +132,7 @@ export async function prepare({ root, worktree = false, branch = "", fresh = fal
   const name = await unique(root, branch ? branch.replace(/^worktree-/, "").replace(/[^\w.-]+/g, "-") : nameFor(prompt), branch ? null : "worktree-");
   const dir = path.join(root, WORKTREES, name);
   const made = !branch && `worktree-${name}`;
-  return { cwd: dir, branch: branch || made, make: (progress) => addWorktree(root, dir, made ? ["-b", made, dir, base || "HEAD"] : [dir, branch], made, progress) };
+  return { cwd: dir, branch: branch || made, make: (progress) => addWorktree(root, dir, made ? ["-b", made, dir, commit || base || "HEAD"] : [dir, branch], made, progress) };
 }
 
 // `git worktree add`, saying how far its checkout got as git does ({ done, total } files). One that fails takes

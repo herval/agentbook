@@ -1,7 +1,12 @@
 // Local to the machine responsible for the launch. The transition and the
 // optimistic version check are one write, before any start or message.
 import { transaction, type DatabaseSync } from "./sqlite.ts";
+import { uuidv7 } from "../ids.ts";
+import type { Delivery } from "../flow-steps.ts";
+import type { FlowTree } from "../pipelines.ts";
 import { summary, type PipelineRecord as Run, type PipelineScheduleRecord as Schedule, type PipelineStatus, type PipelineSummary } from "../pipelines.ts";
+
+export type Writer = Pick<Run, "id" | "version" | "post" | "agent" | "lid" | "turnRequested"> & { cwd: string };
 
 export class PipelineHistory {
   static id = "pipelines";
@@ -30,6 +35,27 @@ export class PipelineHistory {
     drop table pipeline_agents;
     drop index pipeline_history;
     create index pipeline_history on pipeline_runs(root, updated desc, id desc);`,
+    `create table pipeline_memos (
+      scope text primary key, generation integer not null, memo text not null
+    );
+    create table pipeline_receipts (
+      attempt text primary key, scope text not null, generation integer not null, data text not null
+    );
+    create index pipeline_open on pipeline_runs(root, json_extract(summary,'$.pipeline'), json_extract(summary,'$.automation'), updated desc)
+      where json_extract(summary,'$.status') in ('running','waiting');`,
+    `create table flow_versions (
+      flow text not null, generation integer not null, digest text not null, active integer not null,
+      primary key (flow, generation, digest)
+    );
+    create table flow_starts (
+      flow text not null, occurrence text not null, run text not null, primary key(flow, occurrence)
+    );`,
+    `create table pipeline_writers (ticket text primary key, data text not null);
+    create index pipeline_worktrees on pipeline_runs(id) where json_type(data,'$.tree') = 'object';`,
+    `create table pipeline_pending (id text primary key, visit integer not null, data text not null);`,
+    `create table flow_code_trees (id text primary key, root text not null, flow text not null, at text not null, tree text not null);`,
+    `create index pipeline_started on pipeline_runs(json_extract(summary, '$.started') desc, id desc);`,
+    `alter table flow_starts add column claimed integer;`,
   ];
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
@@ -41,6 +67,36 @@ export class PipelineHistory {
     return this.#db.prepare("select id, root, json_extract(summary, '$.status') = 'running' running from pipeline_runs where active = 1").all() as { id: string; root: string; running: number }[];
   }
 
+  // A worker can keep writing after reporting its result, including while the
+  // run is waiting on an approval. The saved visit outlives that transition.
+  hold(ticket: string, { id, version, post, agent, lid, turnRequested }: Writer | Run, cwd: string) {
+    const writer: Writer = { id, version, post, agent, lid, turnRequested, cwd };
+    this.#db.prepare("insert into pipeline_writers values(?,?)").run(ticket, JSON.stringify(writer));
+    return writer;
+  }
+  writers() {
+    return this.#db.prepare("select ticket, data from pipeline_writers order by rowid").all()
+      .map((row) => ({ ticket: String(row.ticket), writer: JSON.parse(String(row.data)) as Writer }));
+  }
+  release(ticket: string) {
+    this.#db.prepare("delete from pipeline_writers where ticket = ?").run(ticket);
+  }
+  trees(root?: string, flow?: string) {
+    return this.#db.prepare(`select id from pipeline_runs where json_type(data,'$.tree') = 'object'
+      and (? = '' or root = ?) and (? = '' or json_extract(summary,'$.pipeline') = ?)`)
+      .all(root || "", root || "", flow || "", flow || "").map((row) => String(row.id));
+  }
+  keepCodeTree(id: string, root: string, flow: string, tree: FlowTree) {
+    this.#db.prepare("insert into flow_code_trees values(?,?,?,?,?)").run(id, root, flow, new Date().toISOString(), JSON.stringify(tree));
+  }
+  codeTrees(root: string, flow: string) {
+    return this.#db.prepare("select id, at, tree from flow_code_trees where root=? and flow=?").all(root, flow)
+      .map((row) => ({ id: String(row.id), at: String(row.at), tree: JSON.parse(String(row.tree)) as FlowTree }));
+  }
+  forgetCodeTree(id: string) {
+    this.#db.prepare("delete from flow_code_trees where id=?").run(id);
+  }
+
   settled(id: string) {
     this.#db.prepare("update pipeline_runs set active = 0 where id = ?").run(id);
   }
@@ -49,7 +105,8 @@ export class PipelineHistory {
   open(root: string, pipeline: string, automation: string): string | undefined {
     const row = this.#db.prepare(`select id from pipeline_runs where root = ?
       and json_extract(summary, '$.pipeline') = ? and json_extract(summary, '$.automation') = ?
-      and json_extract(summary, '$.status') in ('running', 'waiting') limit 1`).get(root, pipeline, automation);
+      and json_extract(summary, '$.status') in ('running', 'waiting')
+      order by json_extract(summary, '$.status') = 'running' desc, updated desc, id desc limit 1`).get(root, pipeline, automation);
     return row && String(row.id);
   }
 
@@ -58,9 +115,28 @@ export class PipelineHistory {
     return this.#db.prepare("select id, version, json_extract(summary, '$.status') status from pipeline_runs where json_extract(summary, '$.thread') is not null").all() as { id: string; version: number; status: PipelineStatus }[];
   }
 
-  get(id: string): Run | null {
+  get(id: string, includeMissed = false): Run | null {
     const row = this.#db.prepare("select data from pipeline_runs where id = ?").get(id);
-    return row ? JSON.parse(String(row.data)) : null;
+    const r: Run = row && JSON.parse(String(row.data));
+    return r && (includeMissed || !r.noStart) ? r : null;
+  }
+
+  // Machine-wide history outlives its workspace and uses an immutable cursor.
+  // The home page already owns the occurrence rows of upgraded routines.
+  sizes() {
+    return this.#db.prepare(`select root, sum(octet_length(data)+octet_length(summary)) as bytes
+      from pipeline_runs group by root`).all().map(({ root, bytes }) => ({ root: String(root), bytes: Number(bytes) }));
+  }
+  history(before = "", filter = "") {
+    const [time, id = ""] = before.split("/");
+    const rows = this.#db.prepare(`select summary, root, workspace from pipeline_runs
+      where (json_extract(summary, '$.started'), id) < (?, ?)
+        and coalesce(json_extract(summary, '$.pipeline'), '') not like 'routine:%'
+        and (? = '' or json_extract(summary, '$.status') = ?)
+      order by json_extract(summary, '$.started') desc, id desc limit 51`).all(time || "Z", id, filter, filter);
+    const runs = rows.slice(0, 50).map((row) => ({ root: String(row.root), workspace: String(row.workspace), s: JSON.parse(String(row.summary)) as PipelineSummary }));
+    const last = runs.at(-1)?.s;
+    return { runs, next: rows.length > runs.length ? `${last.started}/${last.id}` : undefined };
   }
 
   // A checkout's, whichever workspace each was started from: one of those can be deleted, with another of the same
@@ -70,7 +146,7 @@ export class PipelineHistory {
     // the status filter before paging so older decisions don't disappear.
     const [time, id = ""] = before.split("/");
     const rows = this.#db.prepare(`select summary from pipeline_runs
-      where root = ? and (updated, id) < (?, ?)
+      where root = ? and (updated, id) < (?, ?) and json_type(summary,'$.noStart') is null
       and (? = '' or json_extract(summary, '$.status') = ?)
       order by updated desc, id desc limit 51`).all(root, time || "Z", id, filter, filter);
     const runs: PipelineSummary[] = rows.slice(0, 50).map((row) => JSON.parse(String(row.summary)));
@@ -93,8 +169,134 @@ export class PipelineHistory {
     this.#db.prepare("update pipeline_runs set data = ? where id = ? and version = ?").run(JSON.stringify(r), r.id, r.version);
   }
 
+  // The successor carries the notification key. Replaying its course after a restart emits
+  // the same (replaces, id) pair. Never retire an approval before admission has committed.
+  stage(flow: string, generation: number, digest: string) {
+    this.#db.prepare("insert or ignore into flow_versions values(?,?,?,0)").run(flow, generation, digest);
+  }
+  prior(flow: string, occurrence: string) {
+    const row = this.#db.prepare("select run from flow_starts where flow=? and occurrence=?").get(flow, occurrence);
+    return row && this.get(String(row.run));
+  }
+  // A checkout's consumed instant survives changes to version, worker or
+  // schedule id. Like upcoming(), tolerate a correction of a day or more.
+  // Replace only the claim in that case. Both runs remain in history.
+  private slot(s: Schedule) {
+    return JSON.stringify([s.root, s.pipeline, s.automation]);
+  }
+  occurred(s: Schedule) {
+    return !!this.#db.prepare("select 1 from flow_starts where flow=? and occurrence=? and (claimed is null or claimed < ?)").get(this.slot(s), s.next, Date.now() + 864e5);
+  }
+  private claimSlot(s: Schedule, id: string) {
+    const now = Date.now();
+    const result = this.#db.prepare(`insert into flow_starts (flow, occurrence, run, claimed) values(?,?,?,?)
+      on conflict(flow, occurrence) do update set run=excluded.run, claimed=excluded.claimed where claimed >= ?`)
+      .run(this.slot(s), s.next, id, now, now + 864e5);
+    if (!result.changes) throw Error("The scheduled start already ran.");
+  }
+  private recordMiss(s: Schedule, reason: string, failed: boolean) {
+    if (!s.definition || this.occurred(s)) return;
+    const id = s.claim || uuidv7();
+    this.claimSlot(s, id);
+    this.save({
+      id, version: 1, root: s.root, workspace: s.workspace, pipeline: s.pipeline, v: s.v,
+      automation: s.automation, name: s.name, input: s.input, agent: s.agent, agents: s.agents,
+      status: failed ? "failed" : "skipped", noStart: reason, error: reason,
+      started: s.next, updated: s.next, stage: s.definition.graph.start[0].stage, definition: s.definition,
+      visits: [], lid: "", turnRequested: s.next,
+    }, false);
+  }
+  missed(s: Schedule, next: Schedule, reason: string, failed: boolean) {
+    transaction(this.#db, () => {
+      this.recordMiss(s, reason, failed);
+      this.keep(next);
+    });
+  }
+  admit(r: Run, previous?: Run, clock?: { schedule: Schedule; next: string }, claim?: { generation: number; digest: string; occurrence: string }) {
+    transaction(this.#db, () => {
+      if (claim) {
+        const { generation, digest, occurrence } = claim;
+        const newer = this.#db.prepare("select 1 from flow_versions where flow=? and active=1 and (generation>? or (generation=? and digest<>?))").get(r.pipeline, generation, generation, digest);
+        const activated = !newer && this.#db.prepare("update flow_versions set active=1 where flow=? and generation=? and digest=?").run(r.pipeline, generation, digest);
+        if (!activated || !activated.changes) throw Error("The flow version changed. Reapply the flow on the machine.");
+        this.#db.prepare("insert into flow_starts (flow,occurrence,run) values(?,?,?)").run(r.pipeline, occurrence, r.id);
+      }
+      if (clock) {
+        const s = clock.schedule;
+        const row = this.#db.prepare("select data from pipeline_schedules where root=? and pipeline=? and automation=?").get(s.root, s.pipeline, s.automation);
+        const current: Schedule | undefined = row && JSON.parse(String(row.data));
+        if (current?.id !== s.id || current.claim !== r.id || current.next !== s.next)
+          throw Error("The schedule changed before the start.");
+        this.claimSlot(s, r.id);
+        this.keep({ ...current, next: clock.next, claim: undefined, last: { at: s.next, run: r.id } });
+      }
+      if (r.automation && this.open(r.root, r.pipeline, r.automation) !== previous?.id) throw Error("An earlier run changed before the start.");
+      if (previous) {
+        const current = this.get(previous.id);
+        if (current?.version !== previous.version || current.status !== "waiting") throw Error("The previous approval changed.");
+        if (previous.status !== "waiting" || previous.root !== r.root || previous.pipeline !== r.pipeline || !r.automation || previous.automation !== r.automation)
+          throw Error("No matching approval.");
+        const old = structuredClone(previous);
+        old.status = "replaced";
+        old.updated = r.started;
+        old.visits.at(-1).finished = old.updated;
+        old.version++;
+        old.replacedBy = r.id;
+        this.save(old);
+        r.replaces = old.id;
+      }
+      this.save(r);
+    });
+  }
+
   schedules(): Schedule[] {
     return this.#db.prepare("select pipeline, data from pipeline_schedules").all().map((row) => ({ ...JSON.parse(String(row.data)), pipeline: String(row.pipeline) }));
+  }
+
+  memo(scope: string) {
+    const row = this.#db.prepare("select generation, memo from pipeline_memos where scope = ?").get(scope);
+    return { generation: Number(row?.generation || 0), memo: (row ? JSON.parse(String(row.memo)) : {}) as Record<string, unknown> };
+  }
+
+  // Dispatch is over. A lost response or restart can now replay this exact
+  // request, without invoking a module or a connector twice.
+  pending(id: string, visit: number): Delivery | null {
+    const row = this.#db.prepare("select data from pipeline_pending where id=? and visit=?").get(id, visit);
+    return row ? JSON.parse(String(row.data)) : null;
+  }
+  enqueue(delivery: Delivery) {
+    const { id, visit, version } = delivery.body;
+    const saved = this.#db.prepare(`insert into pipeline_pending(id,visit,data)
+      select id,?,? from pipeline_runs where id=? and version=?`).run(visit, JSON.stringify(delivery), id, version);
+    if (!saved.changes) throw Error("The step stopped before delivery.");
+  }
+  dropDelivery(id: string, visit: number) {
+    this.#db.prepare("delete from pipeline_pending where id=? and visit=?").run(id, visit);
+  }
+
+  // A local-only step commits its result and memo together. A server-backed step
+  // also records the remote receipt here before anyone gets the next visit.
+  finishCode(r: Run, visit: number, scope: string, generation: number, memo?: Record<string, unknown>) {
+    const attempt = JSON.stringify([r.id, r.v, r.visits[visit].stage, visit]);
+    const data = JSON.stringify({ visit: r.visits[visit], memo });
+    return transaction(this.#db, () => {
+      const had = this.#db.prepare("select data from pipeline_receipts where attempt = ?").get(attempt);
+      if (had) {
+        if (had.data !== data) throw Error("The saved result differs from the new result.");
+        return false;
+      }
+      if (memo) {
+        const current = this.memo(scope);
+        if (generation !== current.generation) throw Error("Another run changed the memo. Review before retrying.");
+        if (JSON.stringify(current.memo) !== JSON.stringify(memo))
+          this.#db.prepare("insert into pipeline_memos values(?,?,?) on conflict(scope) do update set generation=excluded.generation, memo=excluded.memo")
+            .run(scope, generation + 1, JSON.stringify(memo));
+      }
+      this.#db.prepare("insert into pipeline_receipts values(?,?,?,?)").run(attempt, scope, generation, data);
+      this.dropDelivery(r.id, visit);
+      this.save(r);
+      return true;
+    });
   }
 
   // One automation of a pipeline has one schedule in a checkout, whichever workspace turned it on.
@@ -106,7 +308,10 @@ export class PipelineHistory {
   // What's on for a pipeline now, in place of what was.
   replace(was: Schedule[], now: Schedule[]) {
     transaction(this.#db, () => {
-      for (const s of was) this.#db.prepare("delete from pipeline_schedules where root = ? and pipeline = ? and automation = ?").run(s.root, s.pipeline, s.automation);
+      for (const s of was) {
+        if (s.claim) this.recordMiss(s, "The schedule changed before the start.", false);
+        this.#db.prepare("delete from pipeline_schedules where root = ? and pipeline = ? and automation = ?").run(s.root, s.pipeline, s.automation);
+      }
       now.forEach((s) => this.keep(s));
     });
   }

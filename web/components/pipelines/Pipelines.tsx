@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { PIPELINE_AGENT, mergeRuns, type PipelineLast, type PipelineList, type PipelineRow, type PipelineRunAt, type PipelineRuns, type PipelinesFound, type PipelineSummary, type PipelineToImport, type PipelineWhole } from "../../../plugin/shared/pipelines.ts";
 import { agoText, dayTime, plural } from "../../lib/format.ts";
-import { go, pipelinesHref, replaceHash, threadHref, useRoute, workspaceHref } from "../../lib/route.ts";
+import { flowRunsHref, go, pipelinesHref, replaceHash, threadHref, useRoute, workspaceHref } from "../../lib/route.ts";
 import { useThreadRow } from "../../lib/store.ts";
 import { showsAsNeeds } from "../../lib/sub-status.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
@@ -206,11 +206,13 @@ function One({ id }: { id: string }) {
     found.refresh();
   };
   const tools = <><VersionsButton all={all} newer={newer} changed={changed} /><More pipeline={p} /></>;
+  if (p.archived) return <Own at={workspace.name}><div className="pipe-group"><strong>{p.name} · Archived</strong>
+    <a href={flowRunsHref("pipeline:" + p.id)}>Runs</a><More pipeline={p} /></div></Own>;
   const loc = placeFor(p, places, route.machine ? { machine: route.machine, folder: route.pipeline.folder } : keptEdit(id)?.at);
   if (!loc) return <Own at={workspace.name}><div className="pipe-group">{tools}</div><Blank icon="folder" says="No workspace checkout"><a className="btn" href={workspaceHref(workspace.id)}>Open workspace</a></Blank></Own>;
   return (
     <Editor
-      places={places} loc={loc} setLoc={(l) => replaceHash(pipelineAt(id, l))} p={p} refresh={read.refresh} saved={changed}
+      places={places} loc={loc} setLoc={(l) => replaceHash(route.name === "flows" ? pipelineAt(id, l) : pipelinesHref({ pipeline: id, machine: l.source.machine, folder: l.source.folder }))} p={p} refresh={read.refresh} saved={changed}
       name={workspace.name} tools={tools} news={newer && !unfit(newer) && <News workspace={workspace.id} newer={newer} changed={changed} />}
     />
   );

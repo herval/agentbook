@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { hueVars } from "../../lib/format.ts";
 import { copyShareLink } from "../../lib/links.ts";
 import { markRead, markUnread, useReadInView } from "../../lib/read.ts";
-import { keepTab, pipelinesHref } from "../../lib/route.ts";
+import { keepTab } from "../../lib/route.ts";
 import type { ThreadDetail } from "../../lib/types.ts";
 import { Icon } from "../../components/Icon.tsx";
 import { Keyed } from "../../components/Keyed.tsx";
@@ -55,7 +55,7 @@ export function RunThread({ detail, unread }: { detail: ThreadDetail; unread: bo
         <p className="crumbs crumbs--thread">
           {home && (
             <>
-              <a href={pipelinesHref()}>Pipelines</a>
+              <a href="#/flows">Flows</a>
               <span className="sep">/</span>
             </>
           )}
@@ -65,11 +65,11 @@ export function RunThread({ detail, unread }: { detail: ThreadDetail; unread: bo
           <Keyed k="head">
             <PostHead thread={s} tools={<More s={s} />} />
           </Keyed>
-          <Keyed k="title">
+          {s.title && s.title !== s.pipeline.name && <Keyed k="title">
             <h1 className="post-title post-title--big">
               <Hl text={s.title} />
             </h1>
-          </Keyed>
+          </Keyed>}
           <RunTabs s={s} on={tabs} stick />
           <Keyed k="offline">
             <MachineOff s={detail} />

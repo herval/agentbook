@@ -160,6 +160,8 @@ try {
     hook("SessionStart", { source: "startup", permission_mode: flag("--permission-mode") });
     hook("UserPromptSubmit", { prompt: args[0], permission_mode: flag("--permission-mode") });
     await request(`/api/procs/${encodeURIComponent(`${os.hostname().split(".")[0]}-${pid}`)}/pipeline-step`, stepIn(args[0]));
+    // Release the writer's lease just as Claude Code does once the turn has ended.
+    hook("Stop", { stop_hook_active: false });
     return flag;
   };
 

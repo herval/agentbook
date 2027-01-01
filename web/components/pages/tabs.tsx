@@ -404,8 +404,8 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
   );
 }
 
-// A page's Routines tab: the routines linked to it, as rows like Routines' own, each opening its routine's page; and
-// New routine, linked to the page: an agent with a prompt, or code an agent writes that keeps its numbers fresh.
+// New flows start in the common editor. The dashboard shortcut still asks a
+// page writer to test a widget refresh and submit the first version for approval.
 export function RoutinesTab({ p }: { p: PageRec }) {
   const form = useRoutineUi((s) => s.form);
   const data = useApp((s) => s.data);
@@ -413,10 +413,10 @@ export function RoutinesTab({ p }: { p: PageRec }) {
   const canMake = p.mine && !p.archived;
   const forming = !!form && !form.rid && form.links.some((l) => l.kind === "page" && l.id === p.id);
   const newBtn = (cls: string) => (
-    <button className={cls} type="button" onClick={() => openRoutineForm(null, { page: p.id })}>
+    <a className={cls} href={`#/flows/new?page=${encodeURIComponent(p.id)}`}>
       <Icon name="plus" />
-      New routine
-    </button>
+      New flow
+    </a>
   );
   const today = (p.routines || []).filter((r) => r.last && new Date(r.last.at).toDateString() === new Date().toDateString());
   return (
@@ -424,8 +424,8 @@ export function RoutinesTab({ p }: { p: PageRec }) {
       <div className="rt-tab">
         <section className="card rl rl--page">
           <div className="page-head">
-            <h2 className="page-h">Routines</h2>
-            {canMake && !forming && (rows.length || form) ? newBtn("btn btn--dark btn--sm") : null}
+            <h2 className="page-h">Flows</h2>
+            {canMake && !forming && rows.length ? newBtn("btn btn--dark btn--sm") : null}
           </div>
           {forming ? <RoutineFormView /> : null}
           {rows.length ? (
@@ -435,34 +435,26 @@ export function RoutinesTab({ p }: { p: PageRec }) {
               ))}
             </ul>
           ) : null}
-          {!rows.length && !forming ? (
-            <div className="rl-empty">
-              <span className="rl-empty-ico">
-                <Icon name="repeat" />
-              </span>
-              <p>
-                <b>Nothing keeps this page up to date yet.</b>
-              </p>
-              <p className="muted">A routine runs on a schedule: code that fetches its numbers with no model, or an agent that reads it and writes what needs judgment.</p>
-              {canMake ? newBtn("btn btn--dark") : null}
-            </div>
-          ) : null}
-          {p.archived ? <p className="muted rl-none">The page is archived, so its routines don't run.</p> : null}
+          {!rows.length && !forming && <div className="rl-empty">
+            <p>No flows yet.</p>
+            {canMake ? newBtn("btn btn--dark") : null}
+          </div>}
+          {p.archived && <p className="muted rl-none">Flows paused while the page is archived.</p>}
         </section>
         <aside className="rt-side">
           <section className="card box">
-            <h3>This page's routines</h3>
+            <h3>Activity</h3>
             <dl className="kv">
-              <dt>Run on</dt>
-              <dd>{p.machine || data?.machine || "your machine"}, while agentbook-cli runs there</dd>
+              {(p.machine || data?.machine) && <><dt>Machine</dt><dd>{p.machine || data.machine}</dd></>}
               <dt>Today</dt>
-              <dd>{plural(today.length, "routine")} ran</dd>
-              <dt>Versions</dt>
-              <dd>A routine's are quiet: they don't move the page up the feed</dd>
+              <dd>{plural(today.length, "flow")} ran</dd>
             </dl>
-            <p className="rail-note">
-              <a href={routinesHref()}>Every routine</a>, this page's and the rest.
-            </p>
+            {canMake && !forming && !!p.widgets?.length && (
+              <button className="btn btn--line btn--sm" type="button" onClick={() => openRoutineForm(null, { page: p.id, code: true })}>
+                Ask for widget code
+              </button>
+            )}
+            <p className="rail-note"><a href={routinesHref()}>All flows</a></p>
           </section>
         </aside>
       </div>

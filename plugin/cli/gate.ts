@@ -568,9 +568,23 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (!why) a.event = { type: "answer", question_id: String(a.event?.question_id ?? ""), key: a.event?.key == null ? undefined : String(a.event.key), question: `Use version ${e.version} of the routine "${e.name}"?`, value: e.use ? "Yes" : "No", by: "human" };
       return why;
     }
-    if (c.kind === "page_routine.run") return okRefusal(a.ok, { rid: a.rid, code: a.code, reach: a.reach, ...(a.check ? { check: true } : {}) }, pinned);
+    if (c.kind === "post.pipeline") {
+      const claim = a.claim;
+      if (!claim || a.action !== "run" || a.version !== 0 || a.v !== e.version || a.pipeline !== "routine:" + claim.rid ||
+          !a.definition || !a.picks || !a.flows || !Number.isSafeInteger(claim.generation) || claim.generation < 1 ||
+          Object.keys(a).some((k) => !["id", "version", "agent", "root", "workspace", "definition", "picks", "v", "pipeline", "claim", "ok", "flows", "input", "action"].includes(k)))
+        return "the approval covers only a start of the signed flow";
+      if (e.machine != null && e.machine !== machineId()) return "the flow belongs to another machine";
+      if ((a.input || claim.head) && claim.cause !== "watch") return "only watched matches include source data";
+      const flow = { machine: claim.machine, definition: a.definition, root: a.root, workspace: a.workspace, picks: a.picks };
+      return okRefusal(a.ok, { rid: claim.rid, flow, root: a.root }, pinned);
+    }
+    if (c.kind === "page_routine.run") {
+      if (e.machine != null && e.machine !== machineId()) return "the flow belongs to another machine";
+      return okRefusal(a.ok, { rid: a.rid, code: a.code, reach: a.reach, worktree: a.worktree, root: a.root, ...(a.check ? { check: true } : {}) }, pinned);
+    }
     const prompt = c.kind === "post.start" ? a.prompt : a.text;
-    const why = a.routine ? okRefusal(a.ok, { rid: a.routine.id, prompt, root: a.root }, pinned) : "it carries a routine's OK but isn't a routine's run";
+    const why = a.routine ? okRefusal(a.ok, { rid: a.routine.id, prompt, root: a.root, worktree: a.worktree, model: a.model, effort: a.effort, mode: a.mode }, pinned) : "the approval belongs to a different flow";
     return why || beyondIt(c, e, prompt);
   }
   // Why a run of a routine its agent wrote for itself (`wrote`, in place of an OK) isn't one, or null: it's a prompt this
@@ -611,7 +625,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // A doc's own folder, for one its OK names.
     if (a.for_note && !(Array.isArray(e.docs) && e.docs.some((d) => d?.id === a.for_note))) delete a.for_note;
     // An OK covers a run of its prompt, no more: nothing else a command like this can ask for, such as a repo to clone.
-    const beyond = Object.keys(a).filter((k) => !OK_COVERS[c.kind].includes(k));
+    const signedOption = (k: string) => c.kind === "post.start" && !a.wrote && a.ok && ["worktree", "mode", "effort"].includes(k);
+    const beyond = Object.keys(a).filter((k) => !OK_COVERS[c.kind].includes(k) && !signedOption(k));
     if (beyond.length) return `a routine's OK doesn't cover ${beyond.join(", ")}`;
     // Only what was signed reaches the agent: no note or files from the server on the side.
     delete a.note;
@@ -945,7 +960,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const sw = switchOf(c.kind);
     // Accept and retry on a pipeline's step is claude.full too, for the step's agent.
     const accepts = c.kind === "post.pipeline" && c.args.accept;
-    const off = [sw, ...(accepts ? ["claude.full"] : [])].find((k) => s.commands[k] === false);
+    const scripts = c.kind === "post.pipeline" && Array.isArray(c.args?.definition?.graph?.stages) && c.args.definition.graph.stages.some((x) => x?.script);
+    const off = [sw, ...(accepts ? ["claude.full"] : []), ...(scripts ? ["routine"] : [])].find((k) => s.commands[k] === false);
     if (off) return refuse(`this machine has turned off ${off} commands (its gate.json)`);
     const spec = COMMANDS[c.kind] || READS[c.kind];
     const steer = !!COMMANDS[c.kind] && spec.steer;
@@ -955,6 +971,11 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     } else if (READS[c.kind]?.owner && c.by && c.by !== who) return refuse(`@${c.by} isn't this machine's owner`);
     // What needs no signature reaches less than what's signed, with its server elsewhere.
     const narrow = away && !needsSignature(c, s.signed);
+    // The server supplies no paths for a history read. Check the roots kept
+    // by the machine, with the same limits as reading a single checkout.
+    if (c.kind === "read.pipelines" && c.args.view === "history") {
+      c.historyAllowed = async (root: string) => !!root && !await pathRefusal(root, { narrow });
+    }
     // A folder of yours you add on the page of this machine's own server (not a start's, sent again with `lid`): shared
     // once nothing below refuses it.
     let added: string | null = null;
@@ -987,7 +1008,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     }
     const pipeline = c.kind === "post.pipeline";
     // So does a change asked of an agent, but for one its last request's thread takes.
-    const launches = pipeline && (["run", "retry"].includes(c.args.action) || (c.args.action === "ask" && !c.args.after));
+    const launches = pipeline && c.args.claim?.cause !== "stage" && (["run", "retry"].includes(c.args.action) || (c.args.action === "ask" && !c.args.after));
     // A schedule that's turned on starts threads later. One that's turned off comes with nothing to start.
     const opens = launches || (pipeline && c.args.action === "schedule" && !!c.args.definition);
     if (STARTS.has(c.kind) || launches) {
@@ -1011,7 +1032,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (by !== "admin" && recent.filter((r) => r.by === by).length >= s.starts_per_hour) return refuse(by ? `${by}s here started ${s.starts_per_hour} ${scheduled ? "threads" : "others"} in the last hour, the most this machine takes (gate.json)` : `past this machine's ${s.starts_per_hour} new threads an hour (gate.json)`);
       recent.push({ at: now, key, cid: c.cid, by });
     }
-    if (s.ask_here.some((k) => k === c.kind || k === sw || (accepts && k === "claude.full") || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((opens && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
+    if (s.ask_here.some((k) => k === c.kind || k === sw || (scripts && (k === "routine" || k === "page_routine.run")) || (accepts && k === "claude.full") || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((opens && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
       try {
         notify(c);

@@ -123,6 +123,7 @@ export interface ConnectorConf extends Connector {
 }
 // An issue (or a pull request) a kind brings into Tasks, in agentbook's words: a task's source is made of it.
 export interface SourceItem {
+  head?: string;
   id: string;
   key: string;
   title: string;

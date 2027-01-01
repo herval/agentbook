@@ -673,11 +673,15 @@ export interface SkillView {
 // lists them.
 export interface CronJobs {
   routines?: AgentCron[];
+  past?: AgentCron[];
   error?: string;
 }
 // One of them: its schedule, whether it's on, and how its last run went.
 export interface AgentCron {
   id: string;
+  past?: boolean;
+  source?: string;
+  occurrence?: string;
   agent?: string;
   name: string;
   description?: string;
@@ -713,7 +717,11 @@ export interface AgentCron {
 }
 // One routine of an agent's, open: it, its runs, and the threads started on it.
 export interface CronJob {
+  available?: number;
+  next?: string;
   routine?: AgentCron & { when?: string };
+  selected?: CronRun;
+  offline?: boolean;
   // Whether its runs post to the feed; null when they start no thread.
   feed?: boolean | null;
   runs?: CronRun[];
@@ -990,16 +998,19 @@ export interface RoutineForm {
 }
 // A routine of yours, open (routineDetail): it, its versions and runs, and the threads started on it.
 export type RoutineView = Partial<RoutineRow> & {
+  away?: boolean;
+  attached?: RoutineLink[];
   missing?: boolean;
   cant_keep?: string;
   timeout?: number;
   memo_size?: number;
   versions?: RoutineVersionRow[];
-  change?: { v: number; from: number | null; diff: unknown; also?: string[]; added: string[]; writes: string[] } | null;
+  change?: { v: number; from: number | null; diff: unknown; also?: string[]; added: string[]; writes: string[];
+    access?: ReturnType<typeof import("../../plugin/shared/routines.ts").newAccess> } | null;
   runs?: (RoutineRun & { post?: string | null })[];
   threads?: { at: string; post?: string | null; lid?: string }[];
 };
-export type RoutineVersionRow = Pick<RoutineCode, "v" | "at" | "by" | "summary" | "code" | "reach" | "prompt" | "agent" | "root" | "model" | "test" | "passed"> & {
+export type RoutineVersionRow = Pick<RoutineCode, "v" | "at" | "by" | "summary" | "code" | "reach" | "prompt" | "agent" | "root" | "model" | "test" | "passed" | "flow" | "effort" | "mode" | "target" | "worktree"> & {
   ok: { at: string; by: By | null; signed: boolean; unasked?: boolean } | null;
   diff?: unknown;
   // The version that runs now, and the one it was made from.

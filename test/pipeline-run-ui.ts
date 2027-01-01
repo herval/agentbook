@@ -179,6 +179,7 @@ try {
   await req("POST", "/api/procs/box-report/status", { body: { state: "working", turn: "start" } });
   await until(async () => (await run()).visits.at(-1).post);
   assert.equal((await req("POST", "/api/procs/box-report/pipeline-step", { body: { run: id, stage: "report", version: (await run()).version, result: "Claude is out of usage until 21:00.", status: "failed" } })).status, 200);
+  await req("POST", "/api/procs/box-report/status", { body: { state: "idle", turn: "end" } });
   await tab.go(page);
   check(await until(async () => /^Write the report failed Claude is out of usage until 21:00\. Retry Claude Opus Dismiss$/.test(String(await text(".pw-bad"))), 8000), "a failure says what happened, with Retry and the step's chip", String(await text(".pw-bad")));
   await tab.shot("run-failed");
@@ -301,13 +302,13 @@ try {
   const closed = await sheet();
   check(down?.row && long.tall === 409 && !long.row && long.under >= 0 && long.chat > 60 && closed.row && closed.tall === down.tall, "with a phone's keyboard up its row makes way for a long message, and is back after", JSON.stringify({ down, long, closed }));
   await phone.js(`localStorage.removeItem("agentbook.feedView")`);
-  // The sidebar has the step under its agent too, unless you hid the run.
+  // A step belongs to the parent run in Flows. No second row under the agent.
   const sidebar = async () => String(await text(".nav--top"));
   await tab.go("#/");
-  check(await until(async () => /Codex .*Run Review a change · Inspect the diff needs you/.test(await sidebar()), 8000), "the step is under its agent in the sidebar", await sidebar());
+  check(await until(async () => /Flows 1 Review a change/.test(await sidebar()) && !/Inspect the diff/.test(await sidebar()), 8000), "the sidebar counts the run once under Flows", await sidebar());
   const hide = (hidden: boolean) => req("POST", `/api/sessions/${encodeURIComponent(thread)}/flag`, { cookie, body: { hidden } });
   await hide(true);
-  check(await until(async () => !/Does the menu open|Inspect the diff/.test(await sidebar()), 8000) && /Codex/.test(await sidebar()), "with the run hidden, neither is there", await sidebar());
+  check(await until(async () => !/Does the menu open|Inspect the diff|Review a change|Flows 1/.test(await sidebar()), 8000) && /Codex/.test(await sidebar()), "hiding the run removes both the row and count", await sidebar());
   await hide(false);
   await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
   await until(() => phone.js(`!!document.querySelector(".pw-convo .ask-acts")`), 8000);

@@ -22,6 +22,8 @@
 
 import { agentDirectory, agentEnvironment, currentAgentConfig } from "../agent-context.ts";
 import { textOf } from "../../shared/text.ts";
+import { sha256 } from "../../shared/hash.ts";
+import { collect } from "../provider-runs.ts";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -83,6 +85,7 @@ export { nextCron };
 
 // host: { state, commit, changed, log, hosted }: `hosted()` says whether this machine's agentbook-server is elsewhere.
 export function createClaudeRoutines(host) {
+  const remember = collect(host.providerRuns);
   const log = host.log || (() => {});
   const signInSource = () => claudeSignInSource({ hosted: !!host.hosted?.() });
   let saidOff = false;
@@ -91,8 +94,25 @@ export function createClaudeRoutines(host) {
   let listError = null;
   let listing = null;
   let auth = null; // { token, org, at }
+  let profile = "";
+  let past = [];
   const results = new Map(); // run session id -> { status, summary, took }: a finished run's outcome, read once
   const cursors = new Map(); // routine -> { offset: next_cursor }, for older runs
+
+  const sourceOf = (org, account) => "claude-" + sha256(JSON.stringify([org || "", account || ""])).slice(0, 24);
+  function signedIn(next) {
+    const source = sourceOf(next.org, next.account);
+    if (profile && profile !== source) {
+      routinesList = null;
+      past = [];
+      listedAt = 0;
+      cursors.clear();
+      results.clear();
+      host.changed();
+    }
+    profile = source;
+    return (auth = next);
+  }
 
   /* ---------- claude.ai ---------- */
 
@@ -105,12 +125,13 @@ export function createClaudeRoutines(host) {
     const source = signInSource();
     if (!source) return null;
     let org = process.env.CLAUDE_CODE_ORGANIZATION_UUID || null;
-    if (!org) {
-      try {
-        org = JSON.parse(fs.readFileSync(path.join((currentAgentConfig()?.configDir || process.env.CLAUDE_CONFIG_DIR || os.homedir()), ".claude.json"), "utf8")).oauthAccount?.organizationUuid || null;
-      } catch {}
-    }
-    if (source === "token") return (auth = { token: process.env.AGENTBOOK_CLAUDE_TOKEN, org, at: Date.now() });
+    let account = "";
+    try {
+      const profile = JSON.parse(fs.readFileSync(path.join((currentAgentConfig()?.configDir || process.env.CLAUDE_CONFIG_DIR || os.homedir()), ".claude.json"), "utf8")).oauthAccount;
+      org ||= profile?.organizationUuid || null;
+      account = profile?.accountUuid || "";
+    } catch {}
+    if (source === "token") return signedIn({ token: process.env.AGENTBOOK_CLAUDE_TOKEN, org, at: Date.now() });
     let creds = null;
     try {
       creds = JSON.parse(fs.readFileSync(path.join(configDir(), ".credentials.json"), "utf8"));
@@ -124,15 +145,17 @@ export function createClaudeRoutines(host) {
     if (!o?.accessToken) throw refused(401, "Claude Code isn't signed in to claude.ai on this machine.");
     if (o.expiresAt && o.expiresAt < Date.now() + 30e3) throw refused(401, "Claude Code's claude.ai sign-in has expired. It renews it the next time it runs.");
     // What it may do (routines need user:sessions:claude_code, its usage user:profile), and its plan ("Max 20x").
-    return (auth = { token: o.accessToken, org, at: Date.now(), scopes: Array.isArray(o.scopes) ? o.scopes : null, plan: claudePlanOf(o) });
+    return signedIn({ token: o.accessToken, org, account, at: Date.now(), scopes: Array.isArray(o.scopes) ? o.scopes : null, plan: claudePlanOf(o) });
   }
   const may = (a, scope, what) => {
     if (a.scopes && !a.scopes.includes(scope)) throw refused(401, `Claude Code's sign-in here can't see ${what}: sign in again with /login.`);
   };
 
   async function api(method: string, p: string, body?: unknown) {
+    const was = profile;
     const a = await signIn();
     if (!a) throw refused(404, "agentbook doesn't read routines here.");
+    if (was && was !== profile) throw refused(409, "Claude account changed. Reload Flows.");
     may(a, "user:sessions:claude_code", "routines");
     const res = await fetch(`${API()}${p}`, {
       method,
@@ -141,6 +164,7 @@ export function createClaudeRoutines(host) {
       signal: AbortSignal.timeout(30000),
     });
     const text = await res.text();
+    if (profile !== sourceOf(a.org, a.account)) throw refused(409, "Claude account changed. Reload Flows.");
     let data = null;
     try {
       data = text ? JSON.parse(text) : {};
@@ -177,6 +201,8 @@ export function createClaudeRoutines(host) {
       id: t.id,
       agent: currentAgentConfig()?.id || "claude",
       group: "cloud",
+      source: sourceOf(auth?.org, auth?.account || t.account_uuid),
+      occurrence: last?.session_id || null,
       name: t.name || "Routine",
       description: "",
       enabled: t.enabled !== false,
@@ -212,6 +238,16 @@ export function createClaudeRoutines(host) {
         }
         listError = null;
         const next = list.map(routineOf);
+        // An account id is required before listing a deleted trigger's
+        // results. Several people can use the same organization.
+        past = auth?.account && host.providerRuns ? host.providerRuns.past(profile, next) : [];
+        void remember(next, async (job, offset) => {
+          const current = () => routinesList?.some((x) => x.id === job.id && x.source === job.source);
+          if (!current()) throw Error("Claude account changed.");
+          const page = await sessionsOf(job.id, offset, false);
+          if (!current()) throw Error("Claude account changed.");
+          return page;
+        });
         if (JSON.stringify(next) === JSON.stringify(routinesList)) return;
         routinesList = next;
       } catch (e) {
@@ -315,16 +351,18 @@ export function createClaudeRoutines(host) {
   function routinesOf(id) {
     const loops = liveLoops(id);
     const cloud = id === (currentAgentConfig()?.id || "claude") ? routinesList || [] : [];
-    if (!loops.length && !cloud.length && !(id === (currentAgentConfig()?.id || "claude") && listError && signInSource())) return null;
+    const previous = id === (currentAgentConfig()?.id || "claude") ? past.length : 0;
+    if (!loops.length && !cloud.length && !previous && !(id === (currentAgentConfig()?.id || "claude") && listError && signInSource())) return null;
     const all = [...cloud, ...loops];
     const next = all.map((r) => r.next).filter(Boolean).sort()[0] || null;
     const last = all.map((r) => r.last).filter(Boolean).sort().at(-1) || null;
-    return { n: all.length, loops: loops.length, paused: cloud.filter((r) => !r.enabled).length, failing: cloud.filter((r) => r.enabled && r.status === "error").length, failed: failedRoutines(cloud), running: cloud.filter((r) => r.running).length, next, last, error: id === (currentAgentConfig()?.id || "claude") ? listError : null };
+    return { n: all.length, ...(previous && { past: previous }), loops: loops.length, paused: cloud.filter((r) => !r.enabled).length, failing: cloud.filter((r) => r.enabled && r.status === "error").length, failed: failedRoutines(cloud), running: cloud.filter((r) => r.running).length, next, last, error: id === (currentAgentConfig()?.id || "claude") ? listError : null };
   }
 
   async function routines(id) {
     if (id === (currentAgentConfig()?.id || "claude")) await fresh();
-    return { routines: [...(id === (currentAgentConfig()?.id || "claude") ? routinesList || [] : []), ...liveLoops(id)], error: id === (currentAgentConfig()?.id || "claude") ? listError : null };
+    const own = id === (currentAgentConfig()?.id || "claude");
+    return { routines: [...(own ? routinesList || [] : []), ...liveLoops(id)], past: own ? past : [], error: own ? listError : null };
   }
 
   // One routine, with its runs, newest first. A loop's runs are turns of its post.
@@ -337,19 +375,36 @@ export function createClaudeRoutines(host) {
     if (id !== (currentAgentConfig()?.id || "claude")) return null;
     await fresh();
     const r = routinesList?.find((x) => x.id === job);
+    const retired = !r && past.find((x) => x.id === job && x.source === profile);
+    if (retired) return { routine: retired, runs: [] };
     if (!r) return !routinesList && listError ? { routine: null, runs: [], total: null, more: false, error: listError } : null;
+    // Opening Runs needs the outcome of every visible occurrence, just
+    // like opening a single trigger. The periodic collector only reads new
+    // outcomes and never walks the event history on behalf of a viewer.
+    const page = await sessionsOf(job, offset, true);
+    if (!routinesList?.some((x) => x.id === job && x.source === r.source)) return null;
+    return { routine: r, ...page };
+  }
+  async function sessionsOf(job: string, offset: number, details: boolean) {
     const cursor = offset ? cursors.get(job)?.[offset] : null;
-    if (offset && !cursor) return { routine: r, runs: [], total: null, more: false };
+    if (offset && !cursor) return { runs: [], total: null, more: false };
     try {
       const page = await api("GET", `/v1/code/sessions?trigger_id=${encodeURIComponent(job)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
       const list = page?.data || [];
       if (page?.next_cursor) cursors.set(job, { ...cursors.get(job), [offset + list.length]: page.next_cursor });
       // How each finished run went, a few at a time; the ones read before are remembered.
-      const todo = list.filter((s) => !results.has(s.id) && s.worker_status !== "running");
+      const latest = routinesList?.find((j) => j.id === job)?.occurrence;
+      const todo = list.filter((s) => {
+        if ((!details && s.id !== latest) || results.has(s.id) || ["running", "busy"].includes(s.worker_status)) return false;
+        const saved = auth?.account && host.providerRuns?.get(profile, job, s.id);
+        if (!saved || !["ok", "error"].includes(saved.status)) return true;
+        results.set(s.id, { status: saved.status, summary: saved.error || saved.summary || null, took: saved.took });
+        return false;
+      });
       for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(outcome));
-      return { routine: r, runs: list.map((s) => runOf(s, job)), total: null, more: !!page?.next_cursor };
+      return { runs: list.map((s) => runOf(s, job)), total: null, more: !!page?.next_cursor };
     } catch (e) {
-      return { routine: r, runs: [], total: null, more: false, error: e.message };
+      return { runs: [], total: null, more: false, error: e.message };
     }
   }
 

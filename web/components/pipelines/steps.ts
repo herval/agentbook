@@ -59,6 +59,17 @@ export function addStep(d: Draft, at: Arrow, was: Draft | null, more: Partial<Dr
   const { worker, harness, agent, model, effort, mode } = from;
   // Full access is picked for each step that has that.
   const step: DraftStep = { name: "New step", worker, harness, ...(agent ? { agent } : {}), model, effort, mode: mode === "full" ? "auto" : mode, prompt: "", inputs: "", outputs: "", ...more, id, gates: [], to: [] };
+  // A new visit stays in the previous step's checkout. An approval performs no file work.
+  if (at.step && !step.approval && !step.decide && !more.id) {
+    let prior = from;
+    const seen = new Set<string>();
+    while ((prior?.approval || prior?.decide) && !seen.has(prior.id)) {
+      seen.add(prior.id);
+      const incoming = steps.filter((s) => s.to.some((e) => e.stage === prior.id));
+      prior = incoming.length === 1 ? incoming[0] : undefined;
+    }
+    if (prior?.worktree) step.worktree = true;
+  }
   let place = steps.indexOf(from) + 1;
   if (at.step == null) {
     step.to = [{ stage: draft.start, when: "" }];
@@ -81,6 +92,7 @@ export function addStep(d: Draft, at: Arrow, was: Draft | null, more: Partial<Dr
     // On one of several ways, beside where that one goes.
     if (from.to.some((e) => e.stage !== id)) place = target < 0 ? steps.length : Math.max(place, target);
   }
+  if (step.decide) step.to = [{ stage: step.to[0].stage, when: "output = true" }, { stage: "end", when: "else" }];
   steps.splice(place, 0, step);
   return { draft, sel: id };
 }

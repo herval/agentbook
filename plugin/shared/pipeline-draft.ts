@@ -4,12 +4,14 @@
 import { PIPELINE_LIMIT, harnessModes, howOf, modeOf, nearMode, nextStart, takesHarness, title } from "./pipelines.ts";
 import type { Pipeline, PipelineAutomation, PipelineGate, PipelineStage, PipelineWorker } from "./pipelines.ts";
 import { isMode } from "./runtimes.ts";
+import { reachFrom, TIMEOUT_MAX_MS } from "./routines.ts";
+import type { FlowFields } from "./pipelines.ts";
 import type { Mode } from "./runtimes.ts";
 
 export type DraftEdge = { stage: string; when: string };
 // `id`: its own while it's edited, as its name is what the pipeline knows it by.
 export type DraftGate = { id: string; name: string; prompt: string; outputs: string };
-export type DraftStep = {
+export type DraftStep = FlowFields & {
   id: string;
   name: string;
   // The worker it had, or that of the step it was added beside, whose instructions its agent gets. "" in a new workflow.
@@ -66,7 +68,8 @@ export function draftOf(p: Pipeline, picks: Record<string, string> = {}): Draft 
       return {
         id: s.id, name: s.name, worker: worker.id, harness, ...(picks[s.id] ? { agent: picks[s.id] } : {}), model, effort, mode,
         prompt: s.prompt || "", inputs: s.inputs || "", outputs: s.outputs || "",
-        gates: s.gates.map((g) => ({ id: `${s.id}/${g.name}`, name: g.name, prompt: g.prompt, outputs: g.outputs })),
+        ...flowFields(s),
+        gates: s.approval ? [] : s.gates.map((g) => ({ id: `${s.id}/${g.name}`, name: g.name, prompt: g.prompt, outputs: g.outputs })),
         to: s.to.map((e) => ({ stage: e.stage, when: e.when || "" })),
       };
     }),
@@ -103,7 +106,7 @@ export function fault(d: Draft, { soon = false, told = () => d.instructions || "
   for (const [i, s] of d.steps.entries()) {
     const at = (field: string, text: string, gate?: string): Fault => ({ step: s.id, field, gate, text });
     if (!s.name.trim()) return at("name", `Step ${i + 1} has no name.`);
-    if (!s.prompt.trim()) return at("prompt", `${s.name} has no instructions.`);
+    if (s.script ? !s.script.code.trim() : !s.prompt.trim()) return at("prompt", `${s.name} has no ${s.script ? "code" : "instructions"}.`);
     if (s.to.length > 1 && s.to.some((e) => !e.when.trim())) return at("when", `${s.name} has a route with no condition.`);
     const names = new Set<string>();
     for (const g of s.gates) {
@@ -115,7 +118,7 @@ export function fault(d: Draft, { soon = false, told = () => d.instructions || "
     }
     // As long as what's kept of the step is (readPipeline).
     const over = JSON.stringify({ ...s, harness: undefined, agent: undefined, model: undefined, effort: undefined, mode: undefined, gates: s.gates.map(({ id, ...g }) => g) }).length + told(s.worker).length - STEP_MAX;
-    if (over > 0) return at("prompt", `${s.name} is ${over} characters too long.`);
+    if (over > 0 && !s.script) return at("prompt", `${s.name} is ${over} characters too long.`);
   }
   return null;
 }
@@ -190,11 +193,55 @@ export const EFFORT = /^[a-z]{0,20}$/;
 function onOf(x: Record<string, unknown>, id: string): On {
   const at = (field: string, max: number) => text(x[field] ?? "", `${id}.${field}`, max);
   const harness = at("harness", 40), model = at("model", 80), effort = at("effort", 20);
+  if (harness === "code" || harness === "approval" || harness === "decide") return { harness, model: "", effort: "", mode: "plan" };
   if (x.mode != null && !isMode(x.mode)) throw Error(`${id}.mode is one of plan, ask, auto, full.`);
   if (!takesHarness(harness)) throw Error(`${id}.harness isn't an agent that can do a step.`);
   if (!MODEL.test(model)) throw Error(`${id}.model isn't a model's name.`);
   if (!EFFORT.test(effort)) throw Error(`${id}.effort isn't an effort level.`);
   return { harness, model, effort, mode: nearMode(isMode(x.mode) ? x.mode : x.edits === true ? "auto" : "plan", harnessModes(harness)) };
+}
+// Only whitelisted per-step fields survive a round trip. Validate again on the target machine.
+import { validateBindings } from "./flow-values.ts";
+import { writesFolder } from "./pipelines.ts";
+function flowFields(s: Record<string, unknown>): FlowFields {
+  const more: FlowFields = {};
+  if (s.worktree != null && typeof s.worktree !== "boolean") throw Error("Choose a folder or a worktree.");
+  if (s.worktree) more.worktree = true;
+  if (s.script != null) {
+    const script = fields(s.script);
+    if (typeof script.code !== "string" || script.code.length > 102400) throw Error("Code needs a module up to 100 KB.");
+    more.script = { code: script.code, reach: reachFrom(script.reach) };
+    if (script.dashboard != null) {
+      const { page, keeps } = fields(script.dashboard);
+      if (typeof page !== "string" || !page || page.length > 120 || !Array.isArray(keeps) || !keeps.length || keeps.length > 60 ||
+          keeps.some((w) => typeof w !== "string" || !w || w.length > 60)) throw Error("Choose widgets on the dashboard.");
+      more.script.dashboard = { page, keeps: [...new Set(keeps)] };
+    }
+    if (script.timeout != null) {
+      const ms = Number(script.timeout);
+      if (!Number.isInteger(ms) || ms < 5000 || ms > TIMEOUT_MAX_MS) throw Error("Choose a timeout from 5 to 300 seconds.");
+      more.script.timeout = ms;
+    }
+  }
+  if (s.approval) {
+    if (s.approval !== true || s.worktree || s.script) throw Error("Approval steps have no module or folder.");
+    more.approval = true;
+  }
+  if (s.decide != null) {
+    if (s.script || s.approval || s.worktree) throw Error("Decide has no module or folder.");
+    more.decide = { connector: text(fields(s.decide).connector, "Connector", 200) };
+  }
+  if (s.outputType != null) {
+    if (s.outputType !== "json" && s.outputType !== "boolean" && s.outputType !== "number") throw Error("Choose a result type.");
+    more.outputType = s.outputType;
+  }
+  if (s.inputFrom) more.inputFrom = text(s.inputFrom, "Input step", 200);
+  if (s.inputKey) {
+    const key = text(s.inputKey, "Input field", 120);
+    if (!/^[a-zA-Z_][\w-]*$/.test(key)) throw Error("Choose one JSON field.");
+    more.inputKey = key;
+  }
+  return more;
 }
 // What a step says, in a draft as in a pipeline.
 function saidBy(s: Record<string, unknown>, i: number) {
@@ -232,7 +279,7 @@ export function readDraft(x: unknown): Draft {
   const steps = list(d.steps, "steps", 60).map((s, i): DraftStep => {
     const { id, to, ...said } = saidBy(s, i);
     const agent = text(s.agent ?? "", `${id}.agent`, 200);
-    return { id, ...said, ...(agent ? { agent } : {}), ...onOf(s, id), gates: gatesOf(s, id).map((g, n) => ({ ...g, id: g.id || `gate-${n + 1}` })), to };
+    return { id, ...said, ...flowFields(s), ...(agent ? { agent } : {}), ...onOf(s, id), gates: gatesOf(s, id).map((g, n) => ({ ...g, id: g.id || `gate-${n + 1}` })), to };
   });
   const start = text(d.start, "start", 200);
   joined(steps, start);
@@ -270,20 +317,40 @@ export function readPipeline(x: unknown): Pipeline {
     const { id, name, worker, prompt, inputs, outputs, to } = saidBy(s, i);
     const told = team.find((w) => w.id === worker);
     if (!told) throw Error(`${id} is for ${worker || "nobody"}, who isn't in the team.`);
-    if (!prompt) throw Error(`${name || id} has no instructions.`);
+    const extra = flowFields(s);
+    if (!!extra.script !== (told.harness === "code") || !!extra.approval !== (told.harness === "approval") || !!extra.decide !== (told.harness === "decide")) throw Error(`Choose who runs ${name || id}.`);
+    if (extra.script ? !extra.script.code.trim() : !prompt) throw Error(`${name || id} has no instructions.`);
     if (to.length > 1 && to.some((e) => !e.when)) throw Error(`${name || id} has a route with no condition.`);
-    const gates = gatesOf(s, id).map(({ name, prompt, outputs }): PipelineGate => ({ name: title(name), prompt: prompt || GATE_ASKS, outputs: outputs || GATE_TAKES }));
+    const gates = extra.approval ? [{ name: "Approval", prompt, outputs: outputs || GATE_TAKES }] : gatesOf(s, id).map(({ name, prompt, outputs }): PipelineGate => ({ name: title(name), prompt: prompt || GATE_ASKS, outputs: outputs || GATE_TAKES }));
     if (gates.some((g) => !g.name || /^\d+$/.test(g.name)) || new Set(gates.map((g) => g.name)).size !== gates.length) throw Error(`${name || id} has approvals that need names of their own.`);
     const step = {
+      ...extra,
       id, name: name && name !== id ? name : title(id), worker, ...some("description", text(s.description ?? "", `${id}.description`, STEP_MAX)), ...some("inputs", inputs), ...some("outputs", outputs), prompt, gates,
       to: to.map((e) => ({ stage: e.stage, ...some("when", e.when) })),
     };
     const over = JSON.stringify(step).length + told.instructions.length - STEP_MAX;
-    if (over > 0) throw Error(`${step.name} is ${over} characters too long.`);
+    if (over > 0 && !extra.script) throw Error(`${step.name} is ${over} characters too long.`);
     return step;
   });
   const start = text(list(graph.start, "start", 24)[0]?.stage, "start", 200);
   joined(stages, start);
+  validateBindings(stages);
+  // A model can classify the result. A path to an editor still has to go
+  // through the owner's decision, including branches that rejoin or loop.
+  for (const decision of stages.filter((s) => s.decide)) {
+    if (!decision.decide.connector || decision.outputType !== "boolean" || decision.gates.length ||
+        decision.to.length !== 2 || decision.to[0].when !== "output = true" || decision.to[1].when !== "else")
+      throw Error("Decide needs a connector and one route each for Yes and No.");
+    const seen = new Set<string>();
+    const follow = (id: string) => {
+      const step = stages.find((s) => s.id === id);
+      if (!step || seen.has(id) || step.approval) return;
+      seen.add(id);
+      if (writesFolder(step, modeOf(team.find((w) => w.id === step.worker)))) throw Error(`Add an approval between ${decision.name} and ${step.name}.`);
+      if (!step.gates.length) step.to.forEach((e) => follow(e.stage));
+    };
+    follow(decision.id);
+  }
   if (!reached({ start, steps: stages }).has("end")) throw Error("No step leads to End.");
   const automations = list(p.automations ?? [], "schedules", 40).map((a, i): PipelineAutomation => {
     const id = text(a.id, `schedules[${i}].id`, 200);

@@ -107,7 +107,17 @@ export const fingerprint = (spki: string | null | undefined): string => crypto.c
 // routine's prompt. From the version (the server) or from a run's fields (the machine), alike.
 // `x`: a version, or a run's fields.
 // A watcher's check runs as a code routine's code does, and its OK carries its hash as `check` (RoutineOkEnvelope).
-export const routineRunnable = (x: { code?: unknown; reach?: RoutineReach | null; prompt?: unknown }): { code: string; reach: RoutineReach } | { prompt: string } => (x.code != null ? { code: String(x.code), reach: x.reach || { tools: [], commands: [] } } : { prompt: String(x.prompt || "") });
+export function routineRunnable(x: {
+  code?: unknown; reach?: RoutineReach | null; prompt?: unknown; flow?: unknown;
+  worktree?: boolean; mode?: string; model?: string | null; effort?: string;
+}) {
+  // Preserve existing grants byte for byte. Any new access or checkout choice is part
+  // of the signed version. A graph covers the actual machine, root and all picks.
+  if (x.flow) return { flow: x.flow };
+  const place = x.worktree ? { worktree: true } : {};
+  if (x.code != null) return { code: String(x.code), reach: x.reach || { tools: [], commands: [] }, ...place };
+  return { prompt: String(x.prompt || ""), ...place, ...(x.mode || x.effort ? { mode: x.mode || "", effort: x.effort || "", model: x.model || "" } : {}) };
+}
 
 // A prompt a machine has on record as its own agent's (gate.ts), as it tells its server when an agent writes a routine:
 // its hash (routineRunnable), the folders it takes a run of it in, whether the thread writing now is the one that wrote
