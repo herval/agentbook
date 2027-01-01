@@ -108,12 +108,24 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
   );
 }
 
+type FollowUps = { after: string; before?: string };
+
+// The report already appears on the run. Keep the exchange that starts
+// with a person's follow-up. A return to the step can queue behind a
+// reply in progress, so stop at the next instruction, not the clock.
+function discussion(messages: Message[], { after, before }: FollowUps) {
+  const start = messages.findIndex((m) => m.at >= after && m.from === "human" && !m.ping && !m.poll && !m.hook && !m.routine && !m.goal);
+  if (start < 0) return [];
+  const end = before ? messages.findIndex((m) => m.from === "human" && (m.queuedAt || m.at) >= before) : -1;
+  return messages.slice(start, end < 0 ? undefined : end);
+}
+
 // What's in it. `whole`: a thread of its own's latest hundred messages, as the Workbench shows a thread; else its last
 // three under View all, as a thread's page does. `card`: on a feed card, folded from its end as that card's own are.
 // `act`: whether its latest reply takes an answer. Not where there's no box under it, which is what an answer goes in.
-export function SubBody({ parent, x, whole = false, card = false, act = true }: { parent: Thread; x: Sub; whole?: boolean; card?: boolean; act?: boolean }) {
+export function SubBody({ parent, x, whole = false, card = false, act = true, replies }: { parent: Thread; x: Sub; whole?: boolean; card?: boolean; act?: boolean; replies?: FollowUps }) {
   const thread = !!x.thread && x.can.open === "thread";
-  if (thread) return <ThreadConvo key={x.id} parent={parent} x={x} whole={whole} card={card} act={act && x.can.say === "direct"} />;
+  if (thread) return <ThreadConvo key={x.id} parent={parent} x={x} whole={whole} card={card} act={act && x.can.say === "direct"} replies={replies} />;
   const body = x.person ? (
     <PersonConvo parent={parent} x={x} />
   ) : runs(x) ? (
@@ -155,25 +167,30 @@ const MSGS_MOST = 200; // as many as q/thread gives at once
 // Its conversation, as its own page has it: its messages, its questions answered in place, what it's on while it works,
 // what waits to go in, its own background tasks, and Bring back. A guest's are what its parent's conversation has of it
 // until they're read.
-function ThreadConvo({ parent, x, whole, card, act }: { parent: Thread; x: Sub; whole: boolean; card: boolean; act: boolean }) {
+function ThreadConvo({ parent, x, whole, card, act, replies }: { parent: Thread; x: Sub; whole: boolean; card: boolean; act: boolean; replies?: FollowUps }) {
   const r = x.thread;
   const asked = usePanes((st) => st.n[r.id] || 0);
   const read = useSideRead(r, Math.max(whole ? 100 : MSGS_READ, asked));
   const all = whole || !!asked;
   const qs = useOpenQs(r.id);
   useReadInView(card ? null : r.id, !!r.unread);
+  if (replies && !read?.messages) return null;
   if (!read?.messages && !x.said?.length) return <p className="wk-note muted">{read?.error || "Reading the messages…"}</p>;
   const s = fullOf(r, read);
-  const own = read?.messages || x.said;
+  const messages = read?.messages || x.said;
+  const own = replies ? discussion(messages, replies) : messages;
+  // A previous visit may have fallen entirely outside the latest page.
+  const clipped = replies && read.earlier > 0 && messages[0]?.at >= replies.after;
+  if (replies && !clipped && !own.length && (replies.before || !qs.length)) return null;
   // Whose messages those are, and whose files they name: its own, or its parent's while it isn't read.
   const whose = read?.messages ? s : parent;
   const said = foldPics(own.filter((m) => !m.queued && !m.poll), knownFiles(whose));
   const shown = all ? said : said.slice(-MSGS_SHOWN);
-  const hidden = (read?.earlier || 0) + said.length - shown.length;
-  const total = Math.max(typeof r.messages === "number" ? r.messages : 0, hidden + shown.length);
-  const words = `View all ${total} messages`;
+  const hidden = (replies ? 0 : read?.earlier || 0) + said.length - shown.length;
+  const total = replies ? said.length : Math.max(typeof r.messages === "number" ? r.messages : 0, hidden + shown.length);
+  const words = clipped ? "Show earlier messages" : `View all ${total} messages`;
   const more =
-    hidden <= 0 ? null : all ? (
+    !clipped && hidden <= 0 ? null : all ? (
       <a className="more-c" href={threadHref(r.id, "messages=all")}>
         {words}
       </a>
@@ -183,6 +200,8 @@ function ThreadConvo({ parent, x, whole, card, act }: { parent: Thread; x: Sub; 
       </button>
     );
   const step = read?.live?.step;
+  // A later visit to the same thread owns the live controls and the draft.
+  if (replies?.before) return <>{more}{shown.map((m) => <Bubble key={m.id} m={m} s={whose} card tab />)}</>;
   const back = x.can.back;
   return (
     <>
@@ -190,7 +209,7 @@ function ThreadConvo({ parent, x, whole, card, act }: { parent: Thread; x: Sub; 
         {shown.map((m, i) => (
           <Bubble key={m.id} m={m} s={whose} last={i === shown.length - 1} quick={act && i === shown.length - 1} card={card} tab />
         ))}
-        {!shown.length && !runs(x) && !qs.length && <p className="wk-note muted">No messages yet.</p>}
+        {!replies && !shown.length && !runs(x) && !qs.length && <p className="wk-note muted">No messages yet.</p>}
         {back && (
           <div className="st-acts spane-acts">
             <BringBack parent={parent} x={x} />
@@ -232,7 +251,7 @@ function ThreadConvo({ parent, x, whole, card, act }: { parent: Thread; x: Sub; 
 // A thread of its own's box: the one on its page, there to write in as soon as its tab opens. Its model, effort and mode
 // come under it once the tab has read its record (its row, which changes live, over it). A pick bumps its row, so the
 // tab reads it again and the chips say so.
-export function SideBox({ r, ...box }: { r: Thread; name: string; of?: string; onSent?: () => void }) {
+export function SideBox({ r, ...box }: { r: Thread; name: string; inline?: boolean; of?: string; onSent?: () => void }) {
   const rec = useSides((st) => st.side[r.id]?.rec);
   return <ReplyBox s={{ ...rec, ...r } as Thread} reading={!rec} {...box} />;
 }

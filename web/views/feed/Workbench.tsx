@@ -999,8 +999,12 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
       else if (b.bottom > r.bottom) el.scrollTop += b.bottom - r.bottom + 12;
     });
     ro.observe(el);
+    // A step reply grows inside the conversation. Its scroll area stays
+    // the same height while the box and Send move down towards the keyboard.
+    const conversation = el.querySelector(".pw-convo");
+    if (conversation) ro.observe(conversation);
     return () => ro.disconnect();
-  }, []);
+  }, [run]);
   return (
     <>
       {strip || run ? (

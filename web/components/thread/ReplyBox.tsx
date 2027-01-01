@@ -365,13 +365,13 @@ interface FolderKept {
   wait?: boolean;
 }
 const useFolders = create<{ kept: Record<string, FolderKept>; busy: Record<string, string> }>(() => ({ kept: {}, busy: {} }));
-export function useGoneFolder(s: Thread): GoneFolder | null {
+export function useGoneFolder(s: Thread, inline = false): GoneFolder | null {
   const err = useApp((st) => ((st.data?.launches || []).filter((x) => x.resume && x.post === s.id).at(-1)?.error ? "failed" : null));
   const here = useApp((st) => (st.route.name === "session" && st.route.id === s.id) || (st.route.name === "page" && st.route.thread === s.id));
   const have = useFolders((f) => f.kept[s.id]);
   const asks = s.mine !== false && resumable(s) && !drivenBy(s);
   useEffect(() => {
-    if (!asks || !here) return;
+    if (!asks || (!here && !inline)) return;
     const was = useFolders.getState().kept[s.id];
     if (was?.wait || (was && was.err === err)) return;
     const put = (k: FolderKept) => useFolders.setState((f) => ({ kept: { ...f.kept, [s.id]: k } }));
@@ -380,7 +380,7 @@ export function useGoneFolder(s: Thread): GoneFolder | null {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((d) => put({ err, data: d }));
-  }, [asks, here, err, s.id]);
+  }, [asks, here, inline, err, s.id]);
   return asks ? have?.data?.gone || null : null;
 }
 function GoneNote({ s, g }: { s: Thread; g: GoneFolder }) {
@@ -698,7 +698,7 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
 // send from, and says nothing yet that a row doesn't know (how it runs, whether it can be resumed).
 // `onSent`: heard as what's written went. `of`: the thread whose box it is, when that isn't the one it writes to: a
 // pipeline's run (pipelines/RunConvo.tsx), whose box stays as one step after another takes what's written there.
-export function ReplyBox({ s, wide = false, plain = false, name, onWords, under, reading = false, onSent, of = s.id }: { onSent?: () => void; of?: string; s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => Promise<{ ok: boolean }>; under?: string; reading?: boolean }) {
+export function ReplyBox({ s, wide = false, plain = false, name, inline, onWords, under, reading = false, onSent, of = s.id }: { onSent?: () => void; of?: string; s: Thread; wide?: boolean; plain?: boolean; name?: string; inline?: boolean; onWords?: (text: string) => Promise<{ ok: boolean }>; under?: string; reading?: boolean }) {
   const themed = useContext(ThemedThread);
   const key = boxKey(of, under);
   const form = useRef<HTMLFormElement>(null);
@@ -736,7 +736,8 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
   const receiver = receivers.length === 1 ? receivers[0] : s;
   // The subthread it starts, when an agent or a model nobody here has is picked.
   const fresh = named.host || named.to.length ? null : freshOf(s);
-  const gone_ = useGoneFolder(receiver);
+  // A finished run can already have cleaned up the agent's worktree.
+  const gone_ = useGoneFolder(receiver, inline && !reading && (receiver.state === "done" || !!receiver.asleep));
   const done = receiver.state === "done";
   const refusedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && refusedStart(x.error)));
   const showRecipient = hasReplyPicker(s);
@@ -781,8 +782,10 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
   const q = !fresh && receivers.some(queues);
   const gone = !toOthers && (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
-  const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
+  // An inline box already has the step's name above the reply.
+  const reply = inline || (themed && !name) ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
   const placeholder = fresh ? `What should ${subName(fresh)} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : threadName(s)}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
+  const to = showRecipient && recipient ? recipient : inline && name;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
@@ -831,7 +834,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
         {/* Under a post, a box that starts a subthread says so on its button alone: the thread that takes no messages isn't there. */}
         {under && fresh ? null : unavailable}
         <CommentsTray of={of} form={form} send={(now) => !off && go(q && now ? "now" : "queue")} />
-        <SendBox flow={flow} draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} onInput={(text) => !text.trim() && unpickBox(key)} extra={
+        <SendBox flow={flow} draft={key} placeholder={placeholder} label={fresh ? "New subthread" : to ? `Reply to ${to}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} onInput={(text) => !text.trim() && unpickBox(key)} extra={
           <>
             {parallel !== null && !!draft.trim() && (
               <label className="box-check">

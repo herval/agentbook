@@ -114,6 +114,15 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return r.message ? state.outbox.find((o) => o.post === r.post && o.mid === r.message) : undefined;
   }
 
+  // A fast answer can start, finish and release a queued step in one
+  // millisecond. Only on ties, compare the start and release operations
+  // from the same store. Timings still work for records before these keys.
+  function afterRelease(w: Work, start: string, seq: number | undefined, released: string) {
+    if (start !== released || seq == null || !w.message) return Date.parse(start) >= Date.parse(released);
+    const release = conversationOf(state, w.post).findLast((m) => m.id === w.message)?.releasedSeq;
+    return release == null || seq > release;
+  }
+
   // An approval can arrive while the previous turn (or another queued
   // message) is still running. Only the turn after *our* message was
   // released and acknowledged belongs to this attempt. Claude Code is awake
@@ -122,7 +131,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   function received(r: Work, s: State["sessions"][string], reporting = false) {
     const message = delivery(r);
     if (r.message && !r.released && !message?.delivered && !(reporting && message && !message.held && !message.failed)) return false;
-    return Date.parse(s.turn_started) >= Date.parse(message?.at || r.released || r.turnRequested);
+    return afterRelease(r, s.turn_started, s.turn_started_seq, message?.at || r.released || r.turnRequested);
   }
 
   // The outbox forgets a delivered message after an hour, and a step that makes something can take longer. The run keeps
@@ -137,8 +146,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // A newer turn can start before the next sweep. The preceding one still
   // belongs to our instruction if it started after the release. An end by
   // itself says nothing: a Claude Code thread says one as it wakes, too.
-  function ended(s: State["sessions"][string], released: string) {
-    return Date.parse(s.turn_over) >= Date.parse(released) || (!s.busy && Date.parse(s.turn_ended || s.ended) >= Date.parse(s.turn_started));
+  function ended(w: Work, s: State["sessions"][string], released: string) {
+    return afterRelease(w, s.turn_over, s.turn_over_seq, released) || (!s.busy && Date.parse(s.turn_ended || s.ended) >= Date.parse(s.turn_started));
   }
 
   // Claude Code goes on by itself, in another turn, once what it left going is
@@ -162,7 +171,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   }
 
   // The turn it was given is over, and no other comes by itself.
-  const over = (w: Work, s: State["sessions"][string]) => !cutOff(s) && received(w, s) && ended(s, delivery(w)?.at || w.released || w.turnRequested) && rests(w, s);
+  const over = (w: Work, s: State["sessions"][string]) => !cutOff(s) && received(w, s) && ended(w, s, delivery(w)?.at || w.released || w.turnRequested) && rests(w, s);
 
   // Who's at work, for what a person reads on why nothing came of that.
   const whose = (w: Work) => state.agents[w.agent]?.name || "The agent";
@@ -194,7 +203,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const sent = conversationOf(state, r.post).findLast((m) => m.id === r.message);
     if (!sent || sent.from !== "human" || sent.via !== "dash" || sent.queued || sent.failed) return false;
     const at = Date.parse(sent.at);
-    return at >= Date.parse(r.turnRequested) && Date.now() - at >= HOUR && Date.parse(s.turn_started) >= at && !ended(s, sent.at);
+    return at >= Date.parse(r.turnRequested) && Date.now() - at >= HOUR && afterRelease(r, s.turn_started, s.turn_started_seq, sent.at) && !ended(r, s, sent.at);
   }
 
   // Whether the step's agent has no turn going and starts one by itself: its

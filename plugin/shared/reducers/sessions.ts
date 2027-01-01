@@ -185,10 +185,10 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       if (op.transcript) post.transcript = op.transcript;
       if (op.app) post.app = op.app;
       // Hooks mark where Claude's turns start and end, so events can wait for the gap between turns.
-      if (op.turn === "start") Object.assign(post, { busy: true, turn_started: now });
+      if (op.turn === "start") Object.assign(post, { busy: true, turn_started: now, turn_started_seq: ctx.seq });
       // What the last turn said of itself and no reply took (session.shape) isn't this turn's.
       if (op.turn === "start") delete post.shape;
-      if (op.turn === "end") Object.assign(post, { ...(post.busy && !op.failed ? { turn_over: post.turn_started } : {}), busy: false, turn_ended: now });
+      if (op.turn === "end") Object.assign(post, { ...(post.busy && !op.failed ? { turn_over: post.turn_started, turn_over_seq: post.turn_started_seq } : {}), busy: false, turn_ended: now });
       // `failed`: the API error that ended its turn (Claude Code's kind of it: "server_error", "rate_limit"…), with
       // what it said; null once nothing should pick it up (archived). The next turn's start clears it.
       if (op.turn === "start" || op.failed === null) post.failed = null;
@@ -220,7 +220,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // holding go; questions it asked get their answers when it wakes. One asleep already was stopped as agentbook
       // was waking it: it sleeps from now, which ends that wake (wakes, launches.ts).
       if (!post || post.state === "done") break;
-      Object.assign(post, { asleep: true, slept: now, sleep_reason: op.reason || null, state: "idle", ...(post.busy ? { turn_over: post.turn_started } : {}), busy: false });
+      Object.assign(post, { asleep: true, slept: now, sleep_reason: op.reason || null, state: "idle", ...(post.busy ? { turn_over: post.turn_started, turn_over_seq: post.turn_started_seq } : {}), busy: false });
       for (const [proc, key] of Object.entries(state.procs)) if (key === op.post) delete state.procs[proc];
       for (const q of state.questions) if (q.post === op.post && unanswered(q) && (q.kind === "permission" || q.hook)) Object.assign(q, { answered: now, value: null, by: "gone" });
       touch(post, now);
@@ -496,7 +496,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
         // Put away only if both were: one of them going on is the thread going on.
         for (const f of ["archived", "hidden"]) if (into[f] && !from[f]) Object.assign(into, { [f]: false, [`${f}_at`]: null });
         if (op.follow) {
-          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_ended", "turn_over", "failed", "ended", "end_reason", "rests", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "mcps", "mcp_uses", "loops", "shape"]) {
+          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_started_seq", "turn_ended", "turn_over", "turn_over_seq", "failed", "ended", "end_reason", "rests", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "mcps", "mcp_uses", "loops", "shape"]) {
             if (from[k] !== undefined && !(k === "ai_title" && into.ai_title)) into[k] = from[k];
           }
         }

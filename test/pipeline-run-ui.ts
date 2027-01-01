@@ -124,7 +124,7 @@ try {
   check(await until(async () => (await all(".pw-band button")).includes("Stop") && !(await text(".pw-note")), 8000), "Go on starts the step again");
   check((await visits()) === "inspect,inspect", "as another try of the same step", await visits());
   // The run's box writes to the step at work, whichever that is by the time you're done.
-  const box = ".cmt-form ab-box, .reply ab-box";
+  const box = `form[data-words-box="${mine}"] ab-box, .pw-ask ab-box`;
   const written = () => tab.js(`document.querySelector(${JSON.stringify(box)})?.value ?? null`) as Promise<string | null>;
   assert.ok(await until(() => tab.click(box)), "The run's box");
   await tab.type("Try Firefox");
@@ -135,6 +135,28 @@ try {
   // An approval: a note is up to its person, and only a button decides.
   check(await is(() => text(".pw-ask .ask-q"), "Review the evidence before the final report."), "an approval asks on the run's thread", String(await text(".pw-ask")));
   check((await written()) === "Try Firefox", "and then in the approval's note", String(await written()));
+  // A reply to a finished step stays there, apart from the approval and its note.
+  const stepBox = (post: string) => `.pw-replies[data-thread="${post}"] ab-box`;
+  const draftAt = (post: string) => tab.js(`document.querySelector(${JSON.stringify(stepBox(post))})?.value`);
+  const verify = (await run()).visits.at(-1).post;
+  assert.ok(await tab.click(stepBox(verify)), "Reply under Verify findings");
+  await tab.type("Which browser version?");
+  check((await written()) === "Try Firefox" && (await draftAt(verify)) === "Which browser version?", "the step reply and approval note have separate drafts");
+  await tab.key("Enter");
+  const under = (post: string) => text(`.pw-replies[data-thread="${post}"]`);
+  check(await until(async () => (await under(verify))?.includes("Done: Which browser version?"), 8000), "the reply and answer appear under the step", String(await under(verify)));
+  check((await run()).status === "waiting" && (await written()) === "Try Firefox", "a comment never decides the approval or clears the note");
+  // The next visit can be requested before the agent answers a comment.
+  const inspect = (await run()).visits.findLast((v) => v.stage === "inspect").post;
+  const inspectThread = () => req("GET", `/api/sessions/${encodeURIComponent(inspect)}`, { cookie });
+  assert.ok(await tab.click(stepBox(inspect)), "Reply to Inspect the diff");
+  await tab.type("Check Tab too, hold across reconnect");
+  await tab.key("Enter");
+  assert.ok(await until(async () => (await inspectThread()).busy, 8000), "Agent is answering");
+  assert.ok(await until(() => tab.click(`.pw-replies[data-thread="${inspect}"] form.is-queueing ab-box`), 5000));
+  await tab.type("Check Shift too");
+  await tab.key("Enter");
+  assert.ok(await until(async () => (await inspectThread()).messages.some((m) => m.queued && m.text === "Check Shift too"), 5000), "Second question in the queue");
   assert.ok(await tab.click(".pw-ask ab-box"), "The note");
   await tab.type(" too");
   await tab.key("Enter");
@@ -148,6 +170,18 @@ try {
   const said = () => tab.js(`[...document.querySelectorAll(".pw-convo .cmt")].at(-1).innerText.replace(/\\s+/g, " ")`) as Promise<string>;
   check(await until(async () => (await said()).includes("You sent back to Inspect the diff Try Firefox too"), 8000), "with the note, which the conversation has", await said());
   await tab.shot("run-sent-back");
+  fs.writeFileSync(log + ".release", "");
+  assert.ok(await until(async () => (await inspectThread()).messages.some((m) => !m.queued && m.text.startsWith("Sent back to Inspect")), 8000), "New visit after the reply");
+  const earlierReport = `.pw-said:has(> .pw-past[data-thread="${inspect}"]) > .cmt .cmt-bub p`;
+  assert.ok(await until(() => tab.js(`(() => {
+    const p = document.querySelector('${earlierReport}');
+    if (!p) return false;
+    p.scrollIntoView({block:"center"});
+    getSelection().selectAllChildren(p);
+    return true;
+  })()`), 5000), "Original report");
+  check(await until(() => tab.js('!!document.querySelector("[data-comment-words]")'), 4000), "an earlier report can still be quoted while the agent runs again");
+  await tab.js("getSelection().removeAllRanges()");
   await report("Firefox keeps the focus.", { edge: 1, reason: "Check that" });
   await report("Only Chrome loses the focus.");
 
@@ -204,8 +238,14 @@ try {
   // Its agent says why at length, and asks: all of that shows, and an answer goes with Retry.
   await report(`${"The notes name **two** browsers. ".repeat(12)}Which one is this for?`, { status: "failed" });
   check(await until(async () => /^Write the report failed (The notes name two browsers\. ){12}Which one is this for\?/.test(String(await text(".pw-bad"))), 8000), "a long reason shows whole", String(await text(".pw-bad")));
+  const failedStep = (await run()).visits.at(-1).post;
+  check(await until(() => tab.js(`document.querySelector(".pw-bad ab-box")?.dataset.ph === "Note for retry" && document.querySelectorAll('${stepBox(failedStep)}').length === 1`)),
+    "the retry note is distinct from the agent's reply box");
+  assert.ok(await tab.click(stepBox(failedStep)));
+  await tab.type("Draft question");
   assert.ok(await tab.click(".pw-bad ab-box"), "The note");
   await tab.type("Firefox");
+  check((await draftAt(failedStep)) === "Draft question", "writing a retry note keeps the comment draft separate");
   await tab.shot("run-failed-note");
   await pressed(".pw-bad button", "Retry");
   check(await until(async () => (await said()).includes("You retried Write the report Firefox"), 8000), "an answer goes with Retry, and is in the conversation", await said());
@@ -216,12 +256,78 @@ try {
   check(await until(async () => (await run()).status === "succeeded" && (await text(".pw-band .pw-state")) === "Completed", 8000), "which finishes the run", String(await text(".pw-band .pw-state")));
   check(await until(async () => (await written()) === "And in Edge?"), "what you were writing as the run ended can still go to the last step", String(await written()));
   await tab.click(box);
+  await tab.js('document.execCommand("selectAll"); document.execCommand("delete")');
+  await tab.type("And in Edge?");
+  check((await written()) === "And in Edge?", "erasing and rewriting a leftover draft keeps the same box focused");
   await tab.key("Enter");
   check(await until(async () => /^Open thread .* You And in Edge\? .*Done: And in Edge\?/.test(String(await text(".pw-convo"))), 8000), "whose part opens then", String(await text(".pw-convo")));
+  assert.ok(await tab.click('.pw-band [data-step=""]'), "Back to All");
+  check(await until(async () => (await draftAt(failedStep)) === "Draft question", 5000), "the step draft returns after the retry and live message", String(await draftAt(failedStep)));
   await tab.go(page);
   await until(async () => (await text(".pw-band .pw-state")) === "Completed");
-  check((await written()) === null, "and then the run has no box", String(await written()));
+  check((await written()) === null, "the box that followed the live step is gone", String(await written()));
   check(!(await all(".pw-band button, .pw-convo button")).some((x) => /Stop|Go on|Retry|Approve|Send back/.test(x)), "a run that's over has nothing more to decide", JSON.stringify(await all(".pw-band button, .pw-convo button")));
+  const completedRun = await run();
+  assert.equal(completedRun.visits.findLast((v) => v.stage === "inspect").post, inspect);
+  const reportPost = completedRun.visits.at(-1).post;
+  const forms = () => tab.js(`[...document.querySelectorAll(".pw-replies form[data-comment]")].map(f => f.dataset.comment)`) as Promise<string[]>;
+  check(await until(async () => (await forms()).includes(reportPost) && (await forms()).includes(inspect)), "a completed run still takes replies on each agent step");
+  const ids = await forms();
+  check(new Set(ids).size === ids.length && !ids.includes(mine) && ids.filter((post) => post === verify).length === 1, "a step revisited in one thread has one box, and the run has none", JSON.stringify(ids));
+  const firstReview = `.pw-past[data-thread="${verify}"]`;
+  await tab.js(`document.querySelector('${firstReview}')?.scrollIntoView({block:'center'})`);
+  check(await until(async () => (await text(firstReview))?.includes("Done: Which browser version?"), 8000)
+    && !(await under(verify))?.includes("Which browser version?"), "the earlier exchange stays under the first review after another visit");
+  assert.ok(await tab.click(stepBox(inspect)));
+  const oldInspect = `.pw-past[data-thread="${inspect}"]`;
+  await tab.js(`document.querySelector('${oldInspect}')?.scrollIntoView({block:'center'})`);
+  check(await until(async () => (await all(oldInspect)).some((x) => x.includes("Done: Check Tab too")), 8000)
+    && !(await under(inspect))?.includes("Check Tab too"), "the answer sent after Send back stays under the earlier result", JSON.stringify(await all(oldInspect)));
+  check(await until(async () => (await all(oldInspect)).some((x) => x.includes("Done: Check Shift too")), 4000),
+    "a follow-up queued before Send back stays with the earlier discussion", JSON.stringify(await all(oldInspect)));
+  await tab.type("Draft for inspect");
+  assert.ok(await tab.click(stepBox(reportPost)));
+  await tab.type("Summarize the fix");
+  await tab.key("Enter");
+  check(await until(async () => (await under(reportPost))?.includes("Done: Summarize the fix"), 8000), "a reply to the completed report stays under the report", String(await under(reportPost)));
+  check((await draftAt(inspect)) === "Draft for inspect" && !(await under(inspect))?.includes("Summarize the fix"), "sending a comment leaves the other draft alone");
+  const sentTo = async (post: string, text: string) => (await req("GET", `/api/sessions/${encodeURIComponent(post)}`, { cookie })).messages.filter((m) => m.from === "human" && m.text === text).length;
+  const copies = await Promise.all([mine, inspect, verify, reportPost].map((post) => sentTo(post, "Summarize the fix")));
+  check(copies.join() === "0,0,0,1" && (await run()).version === completedRun.version, "sent once to the right thread, leaving the run complete", JSON.stringify(copies));
+  await tab.shot("run-step-comments");
+  // Comments on selected words must target the same agent as the box below.
+  const reportLine = `.pw-said:has(> .pw-replies[data-thread="${reportPost}"]) > .cmt .cmt-bub p`;
+  assert.ok(await tab.js(`(() => {
+    const p = document.querySelector('${reportLine}');
+    if (!p) return false;
+    p.scrollIntoView({block:"center"});
+    getSelection().selectAllChildren(p);
+    return true;
+  })()`));
+  assert.ok(await until(() => tab.js('!!document.querySelector("[data-comment-words]")'), 4000), "Comment on the report's words");
+  await tab.click("[data-comment-words]");
+  assert.ok(await until(() => tab.js('!!document.querySelector(".word-pop ab-box")')));
+  await tab.type("Which test covers Escape?");
+  await tab.key("Enter");
+  check(await until(async () => (await under(reportPost))?.includes("Which test covers Escape?"), 5000)
+    && !(await under(inspect))?.includes("Which test covers Escape?"), "a quote waits over the right agent's box");
+  await tab.click(`.pw-replies[data-thread="${reportPost}"] button[type=submit]`);
+  check(await until(async () => (await req("GET", `/api/sessions/${encodeURIComponent(reportPost)}`, { cookie })).messages
+    .some((m) => m.from === "human" && m.text.includes("One finding: Escape") && m.text.includes("Which test covers Escape?")), 8000),
+    "the quote and comment reach the agent that wrote the report");
+  // More than a first page of follow-ups must not bury an earlier exchange.
+  const reviewed = `/api/sessions/${encodeURIComponent(verify)}`;
+  for (let i = 1; i <= 8; i++) {
+    const text = `Check shortcut ${i}`;
+    await req("POST", reviewed + "/messages", { cookie, body: { text } });
+    assert.ok(await until(async () => (await req("GET", reviewed, { cookie })).messages.some((m) => m.text === "Done: " + text), 8000), text);
+  }
+  await tab.go(page);
+  assert.ok(await until(() => tab.js(`!!document.querySelector('${firstReview}')`)));
+  await tab.js(`document.querySelector('${firstReview}').scrollIntoView({block:"center"})`);
+  assert.ok(await until(() => tab.click(firstReview + " [data-sub-all]"), 8000), "Load the earlier conversation");
+  check(await until(async () => (await text(firstReview))?.includes("Done: Which browser version?") && (await under(verify))?.includes("Done: Check shortcut 8"), 8000)
+    && !(await text(firstReview))?.includes("Check shortcut"), "older replies open under their own result, separate from the latest conversation");
   await pressed(".pw-band button", "Run again");
   check(await until(async () => (await tab.js(`document.querySelector(".pipe-dialog textarea")?.value`)) === "Is the focus kept?") && (await text(".pipe-dialog")) === "Review a change Review · work Start", "Run again asks with what it was given", String(await text(".pipe-dialog")));
   await tab.shot("run-again");
@@ -315,6 +421,30 @@ try {
   await phone.shot("run-agent-phone");
   await phone.js("history.back()");
   check(await until(async () => await phone.js("location.hash") === sheetHash && (await sheet())?.row, 8000), "Back returns to the same run sheet", String(await phone.js("location.hash")));
+  await phone.go(`#/?open=${encodeURIComponent(mine)}`);
+  const onPhone = `.tsheet .pw-replies[data-thread="${verify}"]`;
+  assert.ok(await until(() => phone.js(`!!document.querySelector('${onPhone} ab-box')`), 8000), "Step reply in the phone sheet");
+  await phone.click(onPhone + " ab-box");
+  await keys("409");
+  const inView = () => phone.js(`(() => {
+    const box = document.querySelector('${onPhone} ab-box').getBoundingClientRect();
+    const send = document.querySelector('${onPhone} button[type=submit]').getBoundingClientRect();
+    const chat = document.querySelector(".tsheet .wb-chat");
+    const r = chat.getBoundingClientRect();
+    return box.top >= r.top && box.bottom <= r.bottom && send.bottom <= r.bottom && chat.scrollWidth <= chat.clientWidth;
+  })()`);
+  await typed(14);
+  check(await until(inView, 3000), "a growing reply keeps the box and Send above the keyboard");
+  await typed(0);
+  await phone.type("Check Safari too");
+  check(await until(inView, 3000), "the step box stays above the phone keyboard and fits the sheet");
+  await phone.shot("run-step-keyboard");
+  await phone.click(onPhone + " button[type=submit]");
+  await keys("innerHeight");
+  check(await until(async () => (await at(onPhone))?.includes("Done: Check Safari too"), 8000) &&
+    (await sentTo(verify, "Check Safari too")) === 1 && (await run()).status === "succeeded",
+    "reply in the phone sheet reaches Verify without reopening the run", String(await at(onPhone)));
+  await phone.shot("run-step-phone");
   await phone.js(`localStorage.removeItem("agentbook.feedView")`);
   // A step belongs to the parent run in Flows. No second row under the agent.
   const sidebar = async () => String(await text(".nav--top"));
@@ -361,7 +491,7 @@ try {
   const theirs = await openTab(guest);
   await theirs.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
   assert.ok(await until(() => theirs.js(`!!document.querySelector(".pw-band .pw-node")`)), "The run, for someone else");
-  check(await theirs.js(`!document.querySelector(".pw-band button:is(.btn, .pw-stop), .pw-ways, .pw-how, .pw-chip")`), "someone else's view of a run has no controls and no instructions");
+  check(await theirs.js(`!document.querySelector(".pw-band button:is(.btn, .pw-stop), .pw-ways, .pw-how, .pw-chip, .pw-replies, form[data-comment]")`), "someone else's view of a run has no controls and no instructions");
   const live = String(await theirs.js(`document.querySelector(".pw-live")?.innerText.replace(/\\s+/g, " ").trim() ?? null`));
   check(/^Inspect the diff Working \d/.test(live), "nor what its step at work is doing, only that it's at work", live);
   const sent = JSON.stringify(await req("GET", `/api/sessions/${encodeURIComponent(thread)}`, { cookie: guest }));

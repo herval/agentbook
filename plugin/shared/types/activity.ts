@@ -263,8 +263,12 @@ export interface Message {
   own?: string;
   // One of yours waiting for its thread's turn to end.
   queued?: true;
-  // It waited in the queue.
+  // A released message moves to the time of delivery. Keep the original
+  // time too, so a queued reply stays with the flow result it answered.
   waited?: true;
+  queuedAt?: Iso;
+  // Release order when a turn starts in the same millisecond.
+  releasedSeq?: number;
   // A slash command it is, or whose output it is.
   command?: string;
   // How the turn it ends went.

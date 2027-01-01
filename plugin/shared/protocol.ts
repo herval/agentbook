@@ -443,7 +443,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
   messages: {
     id: KEY,
     post: KEY,
-    ...Object.fromEntries(["from", "via", "text", "at", "ext", "file_id", "command", "resume", "when"].map((k) => [`${k}?`, T])),
+    ...Object.fromEntries(["from", "via", "text", "at", "queuedAt", "ext", "file_id", "command", "resume", "when"].map((k) => [`${k}?`, T])),
     ...Object.fromEntries(["queued", "waited", "held"].map((k) => [`${k}?`, TB])),
     // A message's files, each { id, name, size } (an id alone, from before).
     "files?": list({ type: ["object", "string"] }),

@@ -75,6 +75,10 @@ try {
   relay.ingest(A, { ops: [op("post.status", { post: "p1", state: "idle", failed: "rate_limit", text: "You've hit your limit" }, 7)] });
   const stopped = A.store.state.sessions.p1;
   const whole = stateFrom({ seq: 7, sessions: { p1: stopped } });
+  const queuedAt = new Date(Date.parse(at) - 1000).toISOString();
+  const released = stateFrom({ seq: 8, messages: [{ ...msgs[0], at, waited: true, queuedAt, releasedSeq: 8 }] });
+  const message = released.state?.messages?.[0];
+  check(message?.waited && message.queuedAt === queuedAt && message.at === at && !message.releasedSeq, "a full sync keeps the original queue time but leaves the release order on the machine");
   check(stopped.failed?.error === "rate_limit" && !whole.error, `a machine's whole state with a thread that stopped on an error is taken (${whole.error || "taken"})`);
   check(/failed/.test(stateFrom({ seq: 7, sessions: { p1: { ...stopped, failed: 42 } } }).error || ""), "and one whose failed is neither that nor nothing is refused");
   // Which routine a thread is a run of isn't in it: its start says so, whatever woke the thread since.
