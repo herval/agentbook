@@ -146,7 +146,7 @@ const threadsIn = (text: string) => [...text.matchAll(/ · thread (\S+)$/gm)].ma
   check(/ab_thread_read\(\{ thread, at \}\)/.test(says), "and how to read one");
   check(/^Nothing found/.test(searchAnswer(ask, [])), "finding nothing says so");
   const line = searchAnswer(ask, [{ t: { id: "t1", title: "x", person: "Alice", mine: false, updated: "2026-10-01T00:00:00Z" }, hit: m("m1", "human", "the refund webhook"), result: null }]);
-  check(/· Alice's · thread t1/.test(line) && /Alice, Oct 1: "the refund webhook" \(message m1\)/.test(line), "each hit says whose it is, and who wrote the words");
+  check(/· Alice's · thread t1/.test(line) && /Alice, Oct 1(, 2026)?: "the refund webhook" \(message m1\)/.test(line), "each hit says whose it is, and who wrote the words");
 
   let t = 0;
   const limit = searchLimit(2, () => t);
