@@ -1879,8 +1879,8 @@ for (let i = 0; i < 30; i++) {
 check(!afterClear.includes("agent=") && !afterClear.includes("workspace=") && !afterClear.includes("status=") && afterClear.includes("sort=oldest"), `Clear all clears saved filters on reload while keeping sort (${afterClear})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter'); localStorage.removeItem('agentbook.feedSort'); localStorage.removeItem('agentbook.feedView');`);
 
-// Board, from the Mode row: the feed's threads in four columns by status, the right column's room too; a status
-// picked shows them as cards again.
+// Board, from the Mode row: the feed's threads in four columns by status, the right column's room too, and no
+// Status menu, whatever its address says (test/board-status-ui.ts has the rest).
 await desktop.load(`${BASE}/#/`);
 const boardPicked = await toMode(desktop, "board");
 let board = { lanes: [] as string[], cards: 0, needs: 0, rail: true, view: "" as string | null };
@@ -1891,13 +1891,13 @@ for (let i = 0; i < 50; i++) {
 }
 check(boardPicked && board.view === "board" && board.lanes.join() === "todo,idle,running,needs,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the Mode row, shows To do, then the feed's threads in Idle, Running, Needs you and Done, without the right column (${JSON.stringify(board)})`);
 await desktop.load(`${BASE}/#/?status=working`);
-let boardStatus = { board: true, label: "" };
+let boardStatus = { lanes: 0, label: "", status: true };
 for (let i = 0; i < 40; i++) {
-  boardStatus = await desktop.js<typeof boardStatus>(`({ board: !!document.querySelector('.fboard'), label: document.querySelector('.list-head .mp-now')?.innerText.replace(/\\s+/g, ' ').trim() || '' })`);
-  if (!boardStatus.board && boardStatus.label) break;
+  boardStatus = await desktop.js<typeof boardStatus>(`({ lanes: document.querySelectorAll('.fboard .board-col').length, status: !!document.querySelector('.list-head [data-fb="status"]'), label: document.querySelector('.list-head .mp-now')?.innerText.replace(/\\s+/g, ' ').trim() || '' })`);
+  if (boardStatus.lanes && boardStatus.label) break;
   await sleep(100);
 }
-check(!boardStatus.board && boardStatus.label === "Board", `the Board with a status picked shows the feed as cards, under the Mode row (${JSON.stringify(boardStatus)})`);
+check(boardStatus.lanes === 5 && !boardStatus.status && boardStatus.label === "Board", `the Board has every column with a status in its address, and no Status menu (${JSON.stringify(boardStatus)})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedFilter')`);
 
 // Workbench, from the Mode row: the feed's threads in a rail, one open in the middle; a row opens its thread, ↑ the one

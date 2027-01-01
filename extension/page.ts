@@ -3,9 +3,49 @@
 import type { BrowserAction, Where } from "../plugin/shared/browser.ts";
 
 export type Target = { ref: string; kind: string; label: string; link?: string; replaces?: boolean; grave?: boolean };
-// What a control says when pressing it pays, deletes, sends or publishes: in English, Portuguese, Spanish, French and
-// German, without accents.
-export const graveWords = String.raw`\b(send|publish|post|tweet|reply|submit|deploy|delete|remove|erase|discard|destroy|unsubscribe|subscribe|purchase|payment|checkout|check out|(place|confirm|complete) (your |my )?order|buy|pay|donate|transfer|withdraw|confirm|authori[sz]e|approve|merge|invite|share|enviar|envia|publicar|postar|responder|excluir|apagar|deletar|remover|eliminar|borrar|descartar|comprar|pagar|pague|pagamento|pago|finalizar|confirmar|autorizar|aprovar|aprobar|transferir|assinar|doar|compartilhar|compartir|convidar|envoyer|publier|supprimer|effacer|acheter|payer|valider|confirmer|partager|senden|absenden|veroffentlichen|loschen|entfernen|kaufen|bezahlen|zahlungspflichtig|bestellen|bestatigen|teilen)\b`;
+// Which buttons ask each time, by what they say: a line for each language (English, Portuguese and Spanish, French,
+// German), without accents. A list never has every label, so it's the floor, which a page that fools the agent can't
+// talk away. For what says something else, the agent is told to ask (eachTime in plugin/shared/browser.ts).
+const each = {
+  send: [
+    "send|submit|reply|post|tweet|publish|deploy|share|invite",
+    "enviar|envia|responder|publicar|postar|compartilhar|compartir|convidar",
+    "envoyer|publier|partager",
+    "senden|absenden|veroffentlichen|teilen",
+  ],
+  delete: [
+    "delete|remove|erase|discard|destroy",
+    "excluir|apagar|deletar|remover|eliminar|borrar|descartar",
+    "supprimer|effacer",
+    "loschen|entfernen",
+  ],
+  pay: [
+    "buy|pay|purchase|payment|checkout|check out|(place|confirm|complete) (your |my )?order|donate|transfer|withdraw|subscribe|unsubscribe",
+    "comprar|pagar|pague|pagamento|pago|finalizar|transferir|assinar|doar",
+    "acheter|payer|abonner",
+    "kaufen|bezahlen|zahlungspflichtig|bestellen|abonnieren",
+  ],
+  agree: [
+    "confirm|authori[sz]e|approve|merge|accept",
+    "confirmar|autorizar|aprovar|aprobar|aceitar|aceito|aceptar|acepto",
+    "valider|confirmer|accepter",
+    "bestatigen|akzeptieren|annehmen",
+  ],
+  // To someone, as the person. "Like" is a word of any headline's too, so it counts only at either end of a line.
+  react: [
+    "comment|(un)?follow(?! up)",
+    "comentar|comentario|seguir|curtir|descurtir|me gusta",
+    "commenter|commentaire|suivre|j.aime",
+    "kommentieren|kommentar|folgen|entfolgen|gefallt mir",
+  ],
+  join: [
+    "add (.{0,60} )?friend|join|connect",
+    "(adicionar|agregar|anadir) (.{0,60} )?amig[oa]s?|participar|unirse|unirme|unete|conectar",
+    "ajouter (.{0,60} )?amie?s?|rejoindre|connecter",
+    "freund(/?in)? (.{0,60} )?hinzufugen|beitreten|vernetzen",
+  ],
+};
+export const graveWords = String.raw`\b(${Object.values(each).flat().join("|")})\b|^\W*(react )?(un)?like\b|\b(un)?like\W*$`;
 // What a step (steps.ts) is about to do with a control, for real input to follow.
 // click: where to press. text: the same, in a field. key: what has the focus. option: a dropdown's, set at once.
 // over: where to point or drop. view: scrolled to. there: only whether it's on the page.
@@ -142,13 +182,13 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     const description = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), path].join(" ");
     return sensitive.test(description) || /send|publish|post\b|submit|delete|remove|erase|discard|destroy|upload|download|share|save|accept|confirm|subscribe|cancel|revoke|connect|purchase|payment|checkout|order\b|buy\b|pay\b|transfer|sign[\s_-]*(in|out|up)|log[\s_-]*(in|out)|authorize|approve|invite|password|account|security/i.test(description);
   }
-  // Pays, deletes, sends or publishes, as far as the words on a control and its form say.
-  const words = new RegExp(input.words || "(?!)", "i");
+  // Whether to ask each time, as far as the words on a control and its form say.
+  const words = new RegExp(input.words || "(?!)", "im");
   function grave(e: HTMLElement) {
     const a = link(e);
     let path = a?.pathname || "";
     try { path = decodeURIComponent(path); } catch { return true; }
-    const says = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), e.getAttribute("value"), path].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ").normalize("NFD").replace(/\p{M}/gu, "");
+    const says = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), e.getAttribute("value"), path].join("\n").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ").normalize("NFD").replace(/\p{M}/gu, "");
     if (words.test(says)) return true;
     // "Continue" on a form with a card, or a password.
     const form = (e as HTMLButtonElement).form;

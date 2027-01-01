@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { agentName, hiddenAgent, workspaces } from "../lib/agents.ts";
 import { PHONE, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
+import { MODE_KEY } from "../lib/app-mode.ts";
 import { boardAsk } from "../lib/feed.ts";
 import { plural } from "../lib/format.ts";
 import { useDismiss, usePref } from "../lib/hooks.ts";
@@ -19,7 +20,7 @@ import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
 import { ModePicker } from "./ModePicker.tsx";
 import { Sheet } from "./Sheet.tsx";
-import { ctxN, feedScope, feedSort, feedStatus, HERE, hereAsk, hereFilterOf, hereScopeOf, hereSort, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
+import { ctxN, feedScope, feedSort, feedStatus, feedViewOf, HERE, hereAsk, hereFilterOf, hereScopeOf, hereSort, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
 import type { FeedSort, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
 import { GrIco, PgIco } from "./tasks/Chips.tsx";
 import { inScope, ticked } from "./tasks/tasks.ts";
@@ -74,9 +75,13 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
   const here = useBar((s) => hereScopeOf(s, route));
   const filter = useBar((s) => hereFilterOf(s, route));
   const H = isHere(name);
+  // A board shows every status, each in its column.
+  const [mode] = usePref(MODE_KEY, "cards");
+  const [tasksView] = usePref("tasksView", "list");
+  const board = name === "tasks" ? tasksView === "board" : (name === "feed" || H) && feedViewOf(mode, name) === "board";
   const scope: Scope = H ? here : name === "feed" ? feedScope(route, scopeKept) : route.scope || NO_SCOPE;
   const base = lensOf(name, F, "all");
-  const status = name === "feed" ? feedStatus(route, kept) : H ? filter : base.keys.includes(route.status) ? route.status : base.keys[0];
+  const status = board ? base.keys[0] : name === "feed" ? feedStatus(route, kept) : H ? filter : base.keys.includes(route.status) ? route.status : base.keys[0];
   // A here page sorts as the feed does; only the Feed's address says how.
   const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : isHere(name) ? hereSort(sortKept) : "started";
   const lens = lensOf(name, F, status);
@@ -109,7 +114,7 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
     else narrowTo(name as "feed" | "tasks" | "worktrees", left, null, sortAddr(sort));
   };
   const clearAll = () => clearTo({ ...NO_SCOPE });
-  return { route, F, scope, here, status, sort, lens, first, statusSet, setStatus, setSort, keepScope, narrow, clearAll, clearTo, H };
+  return { route, F, scope, here, status, sort, lens, first, statusSet, setStatus, setSort, keepScope, narrow, clearAll, clearTo, H, board };
 }
 type BarState = ReturnType<typeof useBarState>;
 
@@ -607,16 +612,16 @@ function useRoom() {
 }
 
 // The bar, as the head of the list it narrows: the list's title and how many it shows on the left, its menus on the
-// right: where you are first (your feed, or one page or group: the Feed's, Tasks' and Worktrees'), then in the composer's
-// order, who, which folder, and the status. A list of threads (the Feed's, People's, an agent's, a workspace's or a
-// group's) has the app's mode for a title (ModePicker.tsx): what it lists is on the page already, and Tasks and
-// Worktrees say their names. On an agent's, a workspace's or a group's page: its menus (HERE). `acts`: Tasks' Connectors
-// and List / Board, Worktrees' List / Timeline, a group's Add thread, the Workbench's Group by. `bare`: on the page's
-// background, above a list of cards, rather than inside the one card that is the list. `sticky`: stays under the top bar
-// as the list scrolls. `after`: what hangs under it (the Feed's "N new"). `empty`: nothing's listed, so no menus while
-// none has anything picked. On a phone, the menus are one button, Filter. `feed`: the list it narrows, where it isn't
-// the page's (q/feed's, in the store). `untitled`: the bar with no title, and the Feed's page menu a ⌂ (the
-// Workbench's, in the top bar).
+// right: where you are first (your feed, or one page or group: the Feed's, Tasks' and Worktrees'), then in the
+// composer's order, who, which folder, and the status (not on a board, whose columns are the statuses). A list of
+// threads (the Feed's, People's, an agent's, a workspace's or a group's) has the app's mode for a title
+// (ModePicker.tsx): what it lists is on the page already, and Tasks and Worktrees say their names. On an agent's, a
+// workspace's or a group's page: its menus (HERE). `acts`: Tasks' Connectors and List / Board, Worktrees' List /
+// Timeline, a group's Add thread, the Workbench's Group by. `bare`: on the page's background, above a list of cards,
+// rather than inside the one card that is the list. `sticky`: stays under the top bar as the list scrolls. `after`:
+// what hangs under it (the Feed's "N new"). `empty`: nothing's listed, so no menus while none has anything picked. On a
+// phone, the menus are one button, Filter. `feed`: the list it narrows, where it isn't the page's (q/feed's, in the
+// store). `untitled`: the bar with no title, and the Feed's page menu a ⌂ (the Workbench's, in the top bar).
 export function ScopeBar({ name, acts, feed, title, h1, bare, sticky, after, empty, untitled }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean; untitled?: boolean }) {
   const b = useBarState(name, feed);
   const data = useApp((s) => s.data);
@@ -630,7 +635,8 @@ export function ScopeBar({ name, acts, feed, title, h1, bare, sticky, after, emp
   const H = isHere(name);
   const threads = name === "feed" || H;
   const set = (b.statusSet ? 1 : 0) + SCOPE_KEYS.filter((k) => scope[k].length).length;
-  const keys = (empty && !set ? [] : H ? HERE[name] : ["page", "agent", "workspace", "status"]) as MenuKey[];
+  const all = (H ? HERE[name] : ["page", "agent", "workspace", "status"]) as MenuKey[];
+  const keys = empty && !set ? [] : all.filter((k) => k !== "status" || !b.board);
   // People's: everything it shows, of every kind.
   const plain = H ? hereAsk(name, route.id, b.here, b.status, q, b.sort) : "";
   const here = H && b.F && (b.F.ask === plain || b.F.ask === boardAsk(plain)) ? b.F.counts : null;

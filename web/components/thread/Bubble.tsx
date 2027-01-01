@@ -28,7 +28,7 @@ import type { MdRun } from "../Markdown.tsx";
 
 import { ArtifactFrame, Cover, FileChip, artifactOf, isPicFile } from "./FileChip.tsx";
 import { useLinkSeen } from "./link-seen.ts";
-import { knownFiles, namedFiles } from "./msg-pics.ts";
+import { knownFiles, namedFiles, typedText } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView, MarkedPic, MarksQuoteView, WordsQuoteView } from "./Quotes.tsx";
 import { ShapedBody, hasShape, linesOf } from "./ReplyShape.tsx";
@@ -48,6 +48,7 @@ import { held } from "../../../plugin/shared/fallbacks.ts";
 import { runSaid } from "../pipelines/said.tsx";
 import type { SaidMsg, ThreadX } from "./types.ts";
 import { TalkSentTo } from "../../views/thread/TalkPage.tsx";
+export { typedText };
 
 const VIA: Record<string, string> = { slack: "Slack", telegram: "Telegram", whatsapp: "WhatsApp", discord: "Discord", signal: "Signal", imessage: "iMessage", webchat: "the web chat", tui: "its terminal app", cli: "the terminal", desktop: "its desktop app" };
 // The first prompt of a thread is its prompt (plus what agentbook adds for its agent).
@@ -56,9 +57,6 @@ export const isPrompt = (m: Message, s: Thread) => m.from === "human" && !!s.pro
 // and without the header agentbook adds for its agent.
 export const routineOfMsg = (m: Message, s: Thread) => (m.from !== "human" ? null : m.routine || ((s as ThreadX).routine && isPrompt(m, s) ? (s as ThreadX).routine : null));
 export const ROUTINE_HEAD = /^This is a run of the routine "[^"]*" on agentbook[^\n]*\n\n/;
-// What the person wrote, without what agentbook adds after it for the agent: the pages and widgets it names, and
-// the files attached.
-export const typedText = (text: string) => String(text || "").split(/\n\n(?:Named|Attached files):\n/)[0];
 // The thread one was started from, as a row, when they see it: the sidebar's, or the one its own page came with.
 export function startedFrom(s: Thread): Thread | null {
   if (!s?.started_from) return null;

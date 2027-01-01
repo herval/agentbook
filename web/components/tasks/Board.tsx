@@ -1,12 +1,13 @@
 // The Tasks board: the filter bar's statuses as columns, To do, With an agent and Done. Drag a task to With an agent
 // to send it, to Done to tick it off, and a done one back to To do; in To do, drag one to a new place. What needs
-// you comes first in With an agent, yellow, with its question. Done has the last week's.
+// you comes first in With an agent, yellow, with its question. Done has the last week's, and the older ones once you ask.
+import { useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import { create } from "zustand";
 import { threadLabelled, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
-import { go, scopeHref, taskHref, threadHref } from "../../lib/route.ts";
+import { taskHref, threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { canEdit } from "../../lib/may.ts";
 import type { Scope, TaskRow } from "../../lib/types.ts";
@@ -74,7 +75,8 @@ export const taskLane = (k: string, laneOf = boardLane) => ({
     void post(`/api/tasks/${encodeURIComponent(id)}/done`, { done: k === "done" });
   },
 });
-export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: string) => void }) {
+export function TasksBoard({ scope }: { scope: Scope }) {
+  const [old, setOld] = useState(false);
   const data = useApp((s) => s.data);
   useApp((s) => s.rows);
   const over = useBoardOver((s) => s.lane);
@@ -83,7 +85,7 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
   const urgency = (t: TaskRow) => ({ needs: 0, working: 1 })[taskGoing(t)?.s?.effective] ?? 2;
   const withs = all.filter((t) => boardLane(t) === "with").sort((a, b) => urgency(a) - urgency(b) || a.rank - b.rank);
   const done = all.filter((t) => t.done).sort((a, b) => b.done_at.localeCompare(a.done_at));
-  const recent = (t: { done_at?: string | null }) => Date.now() - Date.parse(t.done_at || "") < BOARD_WEEK;
+  const recent = (t: { done_at?: string | null }) => old || Date.now() - Date.parse(t.done_at || "") < BOARD_WEEK;
   const week = done.filter(recent);
   // The ones of contacts you're on, after yours: To do or Done.
   const theirs = theirTasks("todo", scope);
@@ -119,12 +121,9 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
           <p className="board-empty">
             {week.length + theirWeek.length ? "" : "Nothing done this week. "}
             {older ? (
-              <>
-                <button className="link-btn" type="button" onClick={() => (setView("list"), go(scopeHref("tasks", scope, "done")))}>
-                  {plural(older, "older one")}
-                </button>
-                , in the list.
-              </>
+              <button className="link-btn" type="button" onClick={() => setOld(true)}>
+                {plural(older, "older one")}
+              </button>
             ) : null}
           </p>
         ) : null,
