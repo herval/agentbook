@@ -18,10 +18,12 @@
 //   is later than its own; the lines a change makes on the thread (merged, checks failing) come with it, as its own
 //   read would have made them. So a page without a GitHub connector shows where your pull requests stand, as read by
 //   one with it.
+// - An agent two of your machines reach (an OpenClaw gateway's), and its threads, have a mark for each machine, and
+//   setting one sets it on both: the later of the two counts (latest).
 // - A picture goes as its hash: a page that lacks its bytes asks your other pages for them (`pictureFrom`, given by
 //   main.ts), and sets it once one has them. An agent's picture is kept in the avatars folder for that (one an agent
 //   set itself came as a blob of its machine's).
-import { avatarOf, feedMark, ghMark, linkOf, LONG_AGO, markId, prMark } from "../../plugin/shared/marks.ts";
+import { avatarOf, feedMark, ghMark, linkOf, LONG_AGO, markId, prMark, replaces } from "../../plugin/shared/marks.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
 import { prChanges } from "../integrations/pulls.ts";
 import type { Avatar, PostPr, PrCard, ThreadMark } from "../../plugin/shared/types.ts";
@@ -88,11 +90,27 @@ function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null
   if (Object.keys(set).length) commit({ t: "mark.set", id: markId(field, machine, ref.local), machine, of: field, local: ref.local, set });
 }
 
+// A mark for what another of your machines has too (relay.twins), with what that one's mark set later: kept as this
+// one's as well, so they say the same, here and on your other pages. Each on its own, they'd set theirs over each
+// other's every time either machine says anything.
+function latest(mark: ThreadMark, D: Device): ThreadMark {
+  const set: Marks = {};
+  for (const t of relay.twins(D, mark.local).slice(1)) {
+    const machine = machineOfDevice(t.D);
+    const theirs = (machine && state.thread_marks?.[markId(mark.of, machine, t.local)]?.set) || {};
+    for (const [f, x] of Object.entries(theirs)) if (mark.set[f] && replaces(set[f] || mark.set[f], x)) set[f] = x;
+  }
+  if (!Object.keys(set).length) return mark;
+  commit({ t: "mark.set", id: mark.id, machine: mark.machine, of: mark.of, local: mark.local, set });
+  return { ...mark, set: { ...mark.set, ...set } };
+}
+
 // A mark set here, on the thread or agent it's for, where this page has it and it isn't so already. -> whether it set
 // anything.
 export function apply(mark: ThreadMark, D: Device | null = deviceHere(mark.machine)): boolean {
   const id = D && mark.local ? relay.idOf(D, mark.local) : null;
   if (!id) return false;
+  mark = latest(mark, D);
   let did = false;
   if (mark.of === "post") {
     const p = postRef(id);
