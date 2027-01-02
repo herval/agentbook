@@ -17,6 +17,7 @@ state.db as Hermes does, a session a chat, and answers a chat by what it says:
   anything else    runs a command and says "Done: <text>"
 
 FAKE_HERMES_DIR/deliver.json ({chat, text, job}) is sent once, as a scheduled job's result is.
+FAKE_HERMES_DIR/reload-plugins has it import the plugin again, as an update of any of Hermes's plugins does.
 """
 
 import asyncio
@@ -322,16 +323,21 @@ class Hermes:
         self.tools[name] = handler
         log(tool=name, platforms=list(default_platforms))
 
+    def load(self):
+        at, name = HOME / "plugins" / "agentbook", "hermes_plugin_agentbook"
+        for known in [m for m in sys.modules if m == name or m.startswith(f"{name}.")]:
+            del sys.modules[known]
+        spec = importlib.util.spec_from_file_location(name, at / "__init__.py", submodule_search_locations=[str(at)])
+        plugin = importlib.util.module_from_spec(spec)
+        sys.modules[name] = plugin
+        spec.loader.exec_module(plugin)
+        plugin.register(self)
+
     async def watch(self):
         while True:
             on = (FAKE / "plugin-on").exists() and (FAKE / "platform-on").exists()
             if on and not self.adapter:
-                at = HOME / "plugins" / "agentbook"
-                spec = importlib.util.spec_from_file_location("hermes_plugin_agentbook", at / "__init__.py", submodule_search_locations=[str(at)])
-                plugin = importlib.util.module_from_spec(spec)
-                sys.modules[spec.name] = plugin
-                spec.loader.exec_module(plugin)
-                plugin.register(self)
+                self.load()
                 extra = self.platform["env_enablement_fn"]() or {}
                 config = Config(extra)
                 assert self.platform["check_fn"]() and self.platform["validate_config"](config)
@@ -342,6 +348,12 @@ class Hermes:
                 await self.adapter.disconnect()
                 self.adapter = None
                 log(plugin="off")
+            # An update of any plugin: Hermes imports them all again, and keeps an adapter whose own code is the same.
+            again = FAKE / "reload-plugins"
+            if self.adapter and again.exists():
+                self.load()
+                again.unlink()
+                log(plugin="reloaded")
             job = FAKE / "deliver.json"
             if self.adapter and job.exists():
                 d = json.loads(job.read_text())

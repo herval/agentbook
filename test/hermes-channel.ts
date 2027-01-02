@@ -187,6 +187,11 @@ try {
   // ---------- agentbook's tools, and files ----------
   await write(id, "Headline: Ship the README");
   check(await until(async () => (await thread(id))?.title === "Ship the README"), "agentbook's tools write to its thread");
+  fs.writeFileSync(path.join(FAKE, "reload-plugins"), "");
+  await until(() => heard().some((x) => x.plugin === "reloaded"));
+  await write(id, "Headline: Ship the README today");
+  const after = await until(async () => (await said(id)).filter((x) => x.startsWith("agent: The tool said:"))[1]);
+  check(/"result"/.test(after || ""), `and still do once Hermes has loaded its plugins again (${after})`);
   await write(id, "Chart it");
   const file = await until(async () => (await get(`/api/sessions/${id}`)).files?.find((f) => f.name === "chart.txt"));
   check(file && heard().find((x) => x.sent)?.ok, "a file it sends is on the thread");

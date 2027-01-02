@@ -31,7 +31,9 @@ import hmac
 import json
 import logging
 import os
+import sys
 import time
+import types
 import uuid
 from pathlib import Path
 
@@ -51,7 +53,11 @@ LIST_EVERY = 600  # seconds between two looks at Hermes's models, which another 
 SHORT_EVERY = float(os.environ.get("AGENTBOOK_HERMES_SHORT_LIST_S") or 30)  # and after one without the default (_list)
 SHORT_TRIES = 10
 
-_adapters = []
+# This folder's connected adapters. They're kept outside this module, because an update of any of Hermes's plugins has
+# its gateway import them all again: the tools are then the new module's, while the adapter, whose own code is the same,
+# goes on in the old one.
+_kept = sys.modules.setdefault("agentbook_hermes_adapters", types.ModuleType("agentbook_hermes_adapters"))
+_adapters = vars(_kept).setdefault(str(HERE), [])
 
 
 def beside(name):
@@ -302,8 +308,10 @@ def tool(name):
         chat = get_session_env("HERMES_SESSION_CHAT_ID", "")
         on = get_session_env("HERMES_SESSION_PLATFORM", "")
         adapter = next((a for a in reversed(_adapters) if chat in a._chats), _adapters[-1] if _adapters else None)
-        if on != "agentbook" or not chat or not adapter:
+        if on != "agentbook" or not chat:
             return json.dumps({"error": "This chat isn't a thread on agentbook, so agentbook's tools have nowhere to write."})
+        if not adapter:
+            return json.dumps({"error": AWAY})
         answer = asyncio.run_coroutine_threadsafe(adapter.call(chat, name, args or {}, folder()), adapter._loop).result()
         return json.dumps({"error" if answer.get("error") else "result": answer.get("text", "")}, ensure_ascii=False)
 
