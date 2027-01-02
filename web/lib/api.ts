@@ -1,3 +1,4 @@
+import { kb } from "./format.ts";
 import { askPasskeyFor } from "./passkey-ask.ts";
 import { sessionEnd, signCommand, Unapproved } from "./passkeys.ts";
 import { go, passkeysHref } from "./route.ts";
@@ -8,7 +9,7 @@ import { errorLine } from "./start-error.ts";
 import { toast, toastAlso } from "./toast.ts";
 
 export type { Reply, Said } from "../../plugin/shared/api.ts";
-import { queryUrl } from "../../plugin/shared/api.ts";
+import { BODY_MAX, queryUrl } from "../../plugin/shared/api.ts";
 import type { LiveWatchRequest, QueryInput, QueryPath, QueryResponse, Reply, Said } from "../../plugin/shared/api.ts";
 
 // A GET's answer, or null when it failed (a 401 also signs the page out).
@@ -98,6 +99,14 @@ export async function upload(file: File, params: Record<string, string>): Promis
   if (!res.ok) toast(body.error || "Upload failed");
 }
 
+// The ones small enough to send. One that isn't is refused here, with its size: sent, it would leave the box and never
+// arrive, with no answer to say so.
+export function fitting(files: File[]): File[] {
+  const over = files.filter((f) => f.size > BODY_MAX);
+  if (over.length) toast(`Couldn't attach ${over.map((f) => `${f.name} (${kb(f.size)})`).join(" and ")}: the limit is ${BODY_MAX / 1048576} MB.`);
+  return files.filter((f) => f.size <= BODY_MAX);
+}
+
 export function pickFile(cb: (f: File) => void, accept?: string): void;
 export function pickFile(cb: (f: File[]) => void, multiple: true, accept?: string): void;
 export function pickFile(cb: ((f: File) => void) | ((f: File[]) => void), a?: string | boolean, b = ""): void {
@@ -106,7 +115,23 @@ export function pickFile(cb: ((f: File) => void) | ((f: File[]) => void), a?: st
   input.type = "file";
   input.multiple = multiple;
   input.accept = typeof a === "string" ? a : b;
-  input.addEventListener("change", () => input.files.length && (multiple ? (cb as (f: File[]) => void)([...input.files]) : (cb as (f: File) => void)(input.files[0])));
+  input.addEventListener("change", () => {
+    const files = fitting([...input.files]);
+    if (files.length) multiple ? (cb as (f: File[]) => void)(files) : (cb as (f: File) => void)(files[0]);
+  });
+  openPicker(input);
+}
+
+// Open a file input's picker. The input is on no page, and Safari's engine (agentbook for Mac and iPhone too) frees one
+// nothing holds while its picker is still open: a file you took a few seconds to find, or a video iOS had to compress
+// first, then came back to nobody. So it's held here until you've chosen, or closed the picker.
+let picker: HTMLInputElement | null = null;
+export const picking = () => !!picker;
+export function openPicker(input: HTMLInputElement) {
+  const done = () => void (picker === input && (picker = null));
+  input.addEventListener("change", done);
+  input.addEventListener("cancel", done);
+  picker = input;
   input.click();
 }
 

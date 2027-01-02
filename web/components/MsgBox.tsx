@@ -8,7 +8,7 @@
    drops the formatting, and so does a drop. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
-import { getJSON, query } from "../lib/api.ts";
+import { fitting, getJSON, query } from "../lib/api.ts";
 import type { FlowMention } from "../../plugin/shared/api.ts";
 import { FlowTarget, type FlowBox } from "./bar/flow-mention.tsx";
 import { toast } from "../lib/toast.ts";
@@ -322,7 +322,7 @@ export function MsgBox(p: MsgBoxProps) {
       if (!files.length) return;
       e.preventDefault();
       at.classList.remove("is-drop");
-      stage(stageKey, files);
+      stage(stageKey, fitting(files));
     };
     at.addEventListener("dragover", over);
     at.addEventListener("dragleave", leave);
@@ -520,7 +520,7 @@ export function MsgBox(p: MsgBoxProps) {
       toast("Flows take text only.");
     } else if (files.length && stageKey) {
       e.preventDefault();
-      stage(stageKey, files);
+      stage(stageKey, fitting(files));
     }
   };
 

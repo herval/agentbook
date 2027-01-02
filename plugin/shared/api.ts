@@ -10,6 +10,10 @@ import type { PageType } from "./artifact-type.ts";
 import type { Term } from "./search.ts";
 import type { AvatarBird } from "./avatar-birds.ts";
 
+// The most a request may bring, a file you attach included: what the server and the machine's own address take, and what a
+// page checks before it sends one.
+export const BODY_MAX = 80 * 1024 * 1024;
+
 // What the server answers a POST with (post), whatever the route: why not, what it made, and how something sent to a
 // machine went (it went in; it waits for the machine, `waiting`, which is `offline`; it resumed or nudged the thread).
 export interface Said {

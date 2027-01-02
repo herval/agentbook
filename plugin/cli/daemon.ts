@@ -29,6 +29,7 @@ import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
 import { PIPELINE_FILES, RUN_ASKS, harnessOf, inRun, pipelineLink, runPost, runStage } from "../shared/pipelines.ts";
 import type { PipelineSchedule } from "../shared/pipelines.ts";
+import { BODY_MAX } from "../shared/api.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -172,7 +173,6 @@ import { CODE_ROOT } from "../shared/bundle.ts";
 import { cardPicture, chromePath, designReport, lookAt, lookReport, VIEWS } from "./artifact-look.ts";
 import type { Seen } from "./artifact-look.ts";
 
-const MAX_BODY = 80 * 1024 * 1024;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
 
@@ -657,7 +657,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       let size = 0;
       req.on("data", (c) => {
         size += c.length;
-        if (size > MAX_BODY) {
+        if (size > BODY_MAX) {
           reject(new Error("Body too large"));
           req.destroy();
         } else chunks.push(c);

@@ -5,6 +5,7 @@
 import "./lib/store.ts";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
+import { picking } from "./lib/api.ts";
 import { initKeyboardGone } from "./lib/keyboard-gone.ts";
 import { initLinks } from "./lib/links.ts";
 import { followHash, openedAt } from "./lib/route.ts";
@@ -52,11 +53,13 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 // What's changed by hand on a page and not saved yet goes with this one, so closing it asks first. Only while there is some:
 // from a page that always listens for this, Chrome can fail to get to the next one.
 alsoWriting(editing);
+// Files on a box that haven't gone are in this page alone, and so is a picker that's open.
+alsoWriting(() => picking() || anyStaged());
 const askFirst = (e: Event) => e.preventDefault();
 usePageUi.subscribe(() => (editing() ? window.addEventListener : window.removeEventListener)("beforeunload", askFirst));
 // agentbook for Mac asks before it loads this page at another of its addresses (move in mac/App/Sources/Model.swift), and
 // the iPhone app before it goes on at another hub (Standby.swift in agentbook-ios). A dialog counts too, but not Add
 // phone's code, which opens again with the page, until a phone waits there for your yes.
-if (shell()?.platform === "macos" || shell()?.platform === "ios") window.agentbookBusy = () => writing() || anyStaged() || !!document.querySelector("dialog[open]:not(.modal--phone), [data-phone-ask]");
+if (shell()?.platform === "macos" || shell()?.platform === "ios") window.agentbookBusy = () => writing() || !!document.querySelector("dialog[open]:not(.modal--phone), [data-phone-ask]");
 createRoot(document.getElementById("root")).render(<App />);
 boot();

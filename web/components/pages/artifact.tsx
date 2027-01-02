@@ -5,7 +5,7 @@
 import { PACKAGE_FILE, RELIC_JSON, isRelicMessage } from "../../../plugin/shared/relic.ts";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { getJSON, post } from "../../lib/api.ts";
+import { getJSON, openPicker, post } from "../../lib/api.ts";
 import { fileSize, plural } from "../../lib/format.ts";
 import { openWeb } from "../../lib/links.ts";
 import { theirsOn, useMayOpen } from "../../lib/open-theirs.ts";
@@ -438,7 +438,7 @@ export function pickArtifact(cb: (got: ArtifactUpload) => void, folder = false, 
     const got = await readArtifact([...(input.files || [])]).catch(() => void toast("Couldn't read that file."));
     if (got) cb(got);
   });
-  input.click();
+  openPicker(input);
 }
 // Whose signs a Sheet made here has its numbers in, and whose clock: this browser's.
 const sheetPlace = () => {

@@ -156,6 +156,26 @@ try {
   check((await saidUnder("Use this map")) && (await until(() => tab.js(`[...document.querySelectorAll(".fp-said .cmt")].some((c) => c.textContent.includes("Use this map") && [...c.querySelectorAll("img")].some((i) => i.src.includes("/api/files/") && i.naturalWidth > 0))`), 8e3)), "a picture pasted there shows under the post with the words", String(await tab.js(`[...document.querySelectorAll(".fp-said img")].map((i) => i.src.slice(0, 80)).join()`)));
   check(await until(async () => ((await thread("cli_1")).messages || []).some((m: { text: string; files?: { name: string }[] }) => m.text === "Use this map" && m.files?.[0]?.name === "map.png")), "and goes to the thread with them");
 
+  // A video and a PDF picked with Attach. Safari's engine frees a file input nothing holds while its picker is open, and
+  // what was chosen is lost: here the page's memory is cleared out while the picker is open, and the input must be there.
+  await tab.js(`(() => { HTMLInputElement.prototype.click = function () { window.pickerFor = new WeakRef(this); }; document.querySelector(${JSON.stringify(`${postForm(brief.id)} [aria-label="Attach files"]`)}).click(); })()`);
+  await tab.cdp("HeapProfiler.collectGarbage");
+  check(await tab.js("!!window.pickerFor?.deref()"), "the file input is kept while its picker is open");
+  // (With them, one over what a request may bring, which the box refuses.)
+  await tab.js(`(() => { const input = window.pickerFor?.deref(); if (!input) return; const d = new DataTransfer(); d.items.add(new File([new Uint8Array(81 * 1024 * 1024)], "film.mov", { type: "video/quicktime" })); d.items.add(new File(["clip"], "clip.mp4", { type: "video/mp4" })); d.items.add(new File(["%PDF-1.4"], "plan.pdf", { type: "application/pdf" })); input.files = d.files; input.dispatchEvent(new Event("change")); })()`);
+  const chips = () => tab.js(`[...document.querySelectorAll(${JSON.stringify(`${postForm(brief.id)} .staged-file b`)})].map((b) => b.textContent).join()`);
+  check(await until(async () => (await chips()) === "clip.mp4,plan.pdf", 5e3), "a video and a PDF picked there are on the box", String(await chips()));
+  check(await tab.js(`document.body.innerText.includes("Couldn't attach film.mov (81.0 MB): the limit is 80 MB.")`), "and one too big to send isn't, with its size and the limit said");
+  await tab.cdp("HeapProfiler.collectGarbage");
+  check(await tab.js("!window.pickerFor?.deref()"), "and the input is let go");
+  await tab.click(postWords(brief.id));
+  await tab.type("Use these two");
+  await tab.shot("post-picked");
+  await tab.key("Enter");
+  check(await until(async () => ((await thread("cli_1")).messages || []).some((m: { text: string; files?: { name: string }[] }) => m.text === "Use these two" && m.files?.map((f) => f.name).join() === "clip.mp4,plan.pdf")), "and go to the thread with the words");
+  check(await until(() => tab.js(`[...document.querySelectorAll(".fp-said .cmt")].some((c) => c.textContent.includes("Use these two") && c.textContent.includes("clip.mp4") && c.textContent.includes("plan.pdf"))`), 8e3), "and show under the post");
+  await tab.shot("post-files");
+
   // Another agent named there gets it, with what the post says: it can't read the post.
   await tab.click(postWords(brief.id));
   await tab.type("@Claude which of them is older?");

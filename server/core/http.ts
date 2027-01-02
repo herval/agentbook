@@ -5,6 +5,7 @@ import { PREVIEW_URL } from "../config.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { User } from "../accounts.ts";
 import type { PageColor } from "../../plugin/shared/types.ts";
+import { BODY_MAX } from "../../plugin/shared/api.ts";
 import type { QueryContracts, QueryPath, QueryResponse } from "../../plugin/shared/api.ts";
 import { store } from "./state.ts";
 
@@ -27,7 +28,6 @@ interface RouteArgs {
 }
 type Handler = (req: Req, res: Res, args: RouteArgs) => unknown;
 
-const MAX_BODY = 80 * 1024 * 1024;
 
 /* ---------- helpers ---------- */
 
@@ -75,7 +75,7 @@ export function readBody(req: Req, raw = false): Promise<unknown> {
     let size = 0;
     req.on("data", (c: Buffer) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > BODY_MAX) {
         reject(new Error("Body too large"));
         req.destroy();
       } else chunks.push(c);
@@ -174,7 +174,7 @@ export const rawBody = (req: Req) =>
     let size = 0;
     req.on("data", (c: Buffer) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > BODY_MAX) {
         reject(new Error("Body too large"));
         req.destroy();
       } else chunks.push(c);
