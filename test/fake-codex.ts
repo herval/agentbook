@@ -293,6 +293,18 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: approved?.action === "accept" ? item : { ...item, status: "failed", result: null } });
     say = approved?.action === "accept" ? "Sunny in Lisbon." : "Skipped the forecast.";
   }
+  // "click in Finder": Computer Use asks for an app, as Codex's terminal shows it with Allow, for this session and Always.
+  if (text === "click in Finder") {
+    setStatus({ type: "active", activeFlags: ["waitingOnApproval"] });
+    const r = await ask("mcpServer/elicitation/request", {
+      threadId: t.id, turnId, serverName: "cua_repl", mode: "form", message: 'Allow Computer Use to use "Finder"?',
+      _meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: "click", tool_params: { app: "com.apple.finder" } },
+      requestedSchema: { type: "object", properties: {} },
+    });
+    log({ answer: "finder", result: r });
+    setStatus({ type: "active", activeFlags: [] });
+    say = r?.action === "accept" ? "Clicked in Finder." : "Left Finder alone.";
+  }
   // "linear": it calls an MCP server's tool (its Linear server's list_issues).
   if (/linear/.test(text)) {
     const item = { type: "mcpToolCall", id: `m-${turnId}`, server: "linear", tool: "list_issues", arguments: { team: "web" }, status: "completed", result: { content: [{ type: "text", text: "3 issues" }] } };

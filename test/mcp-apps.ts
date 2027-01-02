@@ -9,6 +9,16 @@ import { DatabaseSync } from "./harness-sql.ts";
 const prompt = { mode: "form", serverName: "weather", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "forecast", tool_params: { city: "Lisbon" } }, requestedSchema: { type: "object", properties: {} } };
 assert.equal(mcpToolApproval(prompt)?.tool_name, "forecast");
 assert.equal(mcpToolApproval({ ...prompt, mode: "url" }), undefined);
+// Always allow is there only when Codex offers it, and says what Codex would remember: the tool, or for Computer Use the app.
+const offers = (persist: unknown, more = {}) => mcpToolApproval({ ...prompt, ...more, _meta: { ...prompt._meta, persist } })?.always;
+assert.equal(offers(["session", "always"]), "forecast call to " + prompt.serverName);
+assert.equal(offers("always"), "forecast call to " + prompt.serverName);
+for (const no of [undefined, "session", ["session"], { always: true }]) assert.equal(offers(no), undefined);
+assert.equal(mcpToolApproval({ ...prompt, serverName: "codex_apps", _meta: { ...prompt._meta, persist: "always", connector_name: "Weather" } })?.always, "forecast call to Weather");
+const mac = (message: string) => offers(["session", "always"], { serverName: "cua_repl", message });
+assert.equal(mac('Allow Computer Use to use "Finder"?'), "Computer Use action in Finder");
+assert.equal(mac("Allow ChatGPT to use Finder?"), "Computer Use action in Finder");
+assert.equal(mac('Allow Computer Use to send a message to "Maria"?'), undefined);
 assert.equal(mcpToolApproval({ ...prompt, _meta: {} }), undefined);
 assert.equal(mcpToolApproval({ ...prompt, requestedSchema: { type: "object", properties: { code: { type: "string" } } } }), undefined);
 assert.equal(mcpToolApproval({ ...prompt, _meta: { ...prompt._meta, tool_params: { body: "a".repeat(8100) } } }), undefined);

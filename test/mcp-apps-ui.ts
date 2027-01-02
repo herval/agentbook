@@ -97,6 +97,18 @@ try {
     return (await t.send("Runtime.evaluate", { expression: 'document.title === "Offline forecast" && document.body.innerText.includes("Lisbon 19")', contextId, returnByValue: true }, sid)).result.result.value;
   }, 5000);
   check(offline && calls("mcpServer/tool/call").length === 1, "the copy plays offline and answers live requests locally", JSON.stringify((await t.send("Page.getFrameTree", {}, sid)).result?.frameTree?.childFrames?.map((x) => x.frame.url)));
+  // What Codex can remember has Always allow, as in its terminal, and pressing it is Codex's own always.
+  await tab.go("#/threads/th-live");
+  await req("POST", base + "/messages", { cookie, body: { text: "click in Finder" } });
+  const card = '[...document.querySelectorAll(".ask")].find((e) => /Wants to use click/.test(e.innerText))';
+  await until(() => tab.js(`!!${card}`));
+  const said = String(await tab.js(`${card}?.innerText`));
+  check(/Allow\s+(Allow \+ Auto\s+)?Always allow\s+Deny/.test(said) && said.includes("Always allow covers every “Computer Use action in Finder” in Codex"), "Computer Use's card has Always allow, and the app that covers", said);
+  check(await tab.js("document.documentElement.scrollWidth <= innerWidth"), "the card fits a phone");
+  await tab.shot("codex-always");
+  await tab.js(`[...${card}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Always allow").click()`);
+  const kept = await until(async () => fs.readFileSync(log, "utf8").trim().split("\n").map((s) => JSON.parse(s)).find((r) => r.answer === "finder")?.result);
+  check(kept?.action === "accept" && kept._meta?.persist === "always", "pressing it tells Codex always", JSON.stringify(kept));
   check(!t.errors.length, "no browser errors", JSON.stringify(t.errors));
 } catch (e) {
   check(false, "MCP app flow", String(e.stack || e));

@@ -807,7 +807,7 @@ export function createCodex(): Runtime {
     }
     if (!id || !post(id)) return rpc.refuse(m.id, "agentbook doesn't know this thread");
     const key = `x${m.id}`;
-    const ask = (q: { title: string; tool_name: string; detail: string; preview: string }) => {
+    const ask = (q: { title: string; tool_name: string; detail: string; preview: string; always?: string }) => {
       requests.set(key, { rpcId: m.id, method: m.method, post: id, params: p });
       ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: key, ...q });
     };
@@ -851,7 +851,7 @@ export function createCodex(): Runtime {
     }
   }
 
-  // Allow/Deny on one of Codex's approvals, in the words its method answers with.
+  // Allow, Always allow or Deny on one of Codex's approvals, in the words its method answers with.
   function answerPermission(e: PermissionEvent) {
     const r = requests.get(e.request_id);
     if (!r) return false;
@@ -859,7 +859,7 @@ export function createCodex(): Runtime {
     const yes = e.behavior === "allow";
     if (r.method === "execCommandApproval" || r.method === "applyPatchApproval") rpc.reply(r.rpcId, { decision: yes ? "approved" : "abort" });
     else if (r.method === "item/permissions/requestApproval") rpc.reply(r.rpcId, yes ? { permissions: r.params.permissions || {}, scope: "turn" } : { permissions: {} });
-    else if (r.method === "mcpServer/elicitation/request") rpc.reply(r.rpcId, yes ? { action: "accept", content: {} } : { action: "decline" });
+    else if (r.method === "mcpServer/elicitation/request") rpc.reply(r.rpcId, yes ? { action: "accept", content: {}, ...(e.always ? { _meta: { persist: "always" } } : {}) } : { action: "decline" });
     else rpc.reply(r.rpcId, { decision: yes ? "accept" : "decline" });
     return true;
   }

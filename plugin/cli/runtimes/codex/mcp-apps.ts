@@ -9,8 +9,22 @@ import { AppError, MAX_RESULT, appResource, appVisible, isObject, object, size, 
 type Call = <T>(method: string, params: unknown) => Promise<T>;
 const title = (v: unknown) => typeof v === "string" ? v.trim().slice(0, 90) : "";
 
+// The servers Codex's Computer Use asks through. Its "always" is an app of the Mac's, whichever tool asked.
+const COMPUTER_USE = new Set(["cua_repl", "node_repl", "computer-use"]);
+const APP_ASKED = /^Allow (?:Computer Use|ChatGPT) to use ["“]?(.+?)["”]?\?$/;
+
+// What Codex's "always" covers, when it offers one (`persist`): a tool, whatever it's called with, or an app for Computer
+// Use. Nothing for what else Computer Use asks (sending someone a message): the card couldn't say what a yes would cover.
+function keeps(p: Obj, { persist, connector_name: connector }: Obj, tool: string) {
+  if (persist !== "always" && !(Array.isArray(persist) && persist.includes("always"))) return;
+  if (!COMPUTER_USE.has(p.serverName as string)) return `${tool} call to ${title(connector) || p.serverName}`;
+  const app = typeof p.message === "string" ? APP_ASKED.exec(p.message.trim())?.[1] : undefined;
+  return app && app.length <= 120 ? `Computer Use action in ${app}` : undefined;
+}
+
 // Before the first call, Codex can ask for permission through MCP elicitation. Accept only the
-// empty confirmation form. Never collect credentials or remember a grant for subsequent calls.
+// empty confirmation form. Never collect credentials. `always`: what its person can allow from now on, when Codex can
+// remember it.
 export function mcpToolApproval(p: Obj) {
   const meta = object(p._meta);
   const schema = object(p.requestedSchema);
@@ -21,7 +35,8 @@ export function mcpToolApproval(p: Obj) {
   if (args != null && !isObject(args)) return;
   const preview = JSON.stringify(args ?? {}, null, 2);
   if (preview.length > 8000) return; // Never approve arguments that don't fit on the permission card.
-  return { title: "Allow " + name + "?", tool_name: name, detail: "MCP server " + p.serverName, preview };
+  const always = keeps(p, meta, name);
+  return { title: "Allow " + name + "?", tool_name: name, detail: "MCP server " + p.serverName, preview, ...(always ? { always } : {}) };
 }
 
 function source(item: CodexItem) {
