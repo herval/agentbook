@@ -4,7 +4,7 @@ import { toast } from "../web/lib/toast.ts";
 import type { Reply } from "../plugin/shared/api.ts";
 import type { PresetChange, ThreadSetting } from "../plugin/shared/chrome.ts";
 import type { Book } from "./connection.ts";
-export { loader, pickFile } from "../web/lib/api.ts";
+export { fitting, loader, openPicker, pickFile } from "../web/lib/api.ts";
 
 let book: Book | undefined;
 // What a card on a web page answers (PageNeed), by its key.
