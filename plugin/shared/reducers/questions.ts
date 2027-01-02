@@ -38,7 +38,8 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         hook: !!op.hook, // a hook waits for the answer itself (Claude's AskUserQuestion in a background session)
         blocks: !!op.blocks, // its turn can't go on without the answer (Codex's and OpenClaw's questions)
         other: !!op.other, // takes an answer of your own besides its options
-        ...(op.always ? { always: op.always } : {}), // a permission its agent can keep: what "always" covers (Hermes's gateway's)
+        ...(op.always ? { always: op.always } : {}), // a permission its agent can keep: what "always" covers (Hermes's gateway's, Codex's)
+        ...(op.session ? { session: op.session } : {}), // and for its session alone (Codex's)
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
         ...(op.mcp ? { mcp: op.mcp } : {}), // a call to an MCP server's tool that asks first (ab_mcp)
         ...(change ? { vault: change } : {}), // a change to their Vault (ab_vault)
@@ -74,7 +75,8 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         // The hook that asked takes the answer from here; nothing to send.
       } else if (q.kind === "permission") {
         const always = !!q.always && op.value === "always";
-        if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" || always ? "allow" : "deny", ...(always ? { always } : {}) });
+        const session = !!q.session && op.value === "session";
+        if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" || always || session ? "allow" : "deny", ...(always ? { always } : {}), ...(session ? { session } : {}) });
       } else if (op.by !== "terminal" && op.by !== "gone") {
         // Closed unanswered: skipped, archived, or set aside by a reply of yours (`comment`), which comes right after.
         deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: q.fields && op.answers ? `\n${formText(q.fields, op.answers, op.files || [])}` : op.value, by: q.by, ...(q.agent ? { agent: q.agent } : {}), ...(q.lead && q.by === "agent" ? { lead: true } : {}), ...(q.vault ? { vault: q.vault } : {}), skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });

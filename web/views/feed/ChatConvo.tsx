@@ -32,7 +32,7 @@ import { wakeOf } from "../../../plugin/shared/wakes.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
-import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, Detail, threadQs, useAllowAuto, useAnswering, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, Detail, threadQs, useAllowAuto, useAnswering, useCovers, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { FallbackLine, showsFallback } from "../../components/post/Fallback.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
@@ -406,6 +406,7 @@ function MessageSaid({ l, m, s, last, act }: { l: ChatLine; m: SaidMsg; s: Threa
 
 // A question: a bubble with all it says, its answers over the box (Answers); and once answered, what you said to it.
 function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
+  const covers = useCovers(q);
   if (l.reply)
     return (
       <Bub l={l} you>
@@ -429,7 +430,7 @@ function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
       you={false}
       by={from}
       cls={q.answered ? "" : "cm-asks"}
-      under={q.answered && q.value == null ? <p className="cm-aside">{closedBy(q, askerOf(q, t))}</p> : q.agent ? <p className="cm-aside">{q.agent} answered “{q.value}”</p> : q.by === "default" ? <p className="cm-aside">Went with “{q.value}” when time ran out</p> : !q.answered && q.default && q.until ? <p className="cm-aside">“{q.default}” at {clock(q.until)} without an answer</p> : !q.answered && q.mcp ? <p className="cm-aside">Always allow covers {q.mcp.tool} for every agent</p> : null}
+      under={q.answered && q.value == null ? <p className="cm-aside">{closedBy(q, askerOf(q, t))}</p> : q.agent ? <p className="cm-aside">{q.agent} answered “{q.value}”</p> : q.by === "default" ? <p className="cm-aside">Went with “{q.value}” when time ran out</p> : !q.answered && q.default && q.until ? <p className="cm-aside">“{q.default}” at {clock(q.until)} without an answer</p> : !q.answered && q.mcp ? <p className="cm-aside">Always allow covers {q.mcp.tool} for every agent</p> : !q.answered && covers ? <p className="cm-aside">{covers}</p> : null}
     >
       <div className="cm-words" data-ask={q.answered ? undefined : q.id}>
         {/* An open call to an MCP server names its tool with what it would send. */}

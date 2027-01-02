@@ -272,7 +272,7 @@ const SPECS = {
   "launch.started": { t: "launch.started", fields: { lid: ID, session: S(200) } },
   "launch.retry": { t: "launch.retry", fields: { lid: ID, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"], nullable: true } } },
   "launch.failed": { t: "launch.fail", fields: { lid: ID, error: S(2000) } },
-  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "always?": { type: "string", max: 200, nullable: true }, "mcp?": OBJ(32768), "vault?": OBJ(4096), "sub?": OBJ(512), "lead?": ID, "goal_steps?": ARR(OBJ(1024), 20), "web?": { type: "object", bytes: 4096, nullable: true }, "fields?": ARR(OBJ(16 * 1024), 8), "pins?": PINS }, makes: (op) => [["question", op.qid]] },
+  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "always?": { type: "string", max: 200, nullable: true }, "session?": { type: "string", max: 200, nullable: true }, "mcp?": OBJ(32768), "vault?": OBJ(4096), "sub?": OBJ(512), "lead?": ID, "goal_steps?": ARR(OBJ(1024), 20), "web?": { type: "object", bytes: 4096, nullable: true }, "fields?": ARR(OBJ(16 * 1024), 8), "pins?": PINS }, makes: (op) => [["question", op.qid]] },
   // One its thread's lead was asked first (shared/goals.ts) is its person's to answer now.
   "question.pass": { t: "question.pass", fields: { post: ID, qid: ID } },
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 96 * 1024 }, "answers?": ARR(ANY(16 * 1024), 8), "files?": ARR(OBJ(4096), 8), "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
@@ -421,7 +421,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
   questions: {
     id: KEY,
     post: KEY,
-    ...Object.fromEntries(["kind", "title", "detail", "preview", "default", "until", "key", "request_id", "tool_name", "asked", "answered", "by", "file_id"].map((k) => [`${k}?`, T])),
+    ...Object.fromEntries(["kind", "title", "detail", "preview", "default", "until", "key", "request_id", "tool_name", "always", "session", "asked", "answered", "by", "file_id"].map((k) => [`${k}?`, T])),
     ...Object.fromEntries(["hook", "blocks", "other"].map((k) => [`${k}?`, TB])),
     "options?": list({ type: "object" }),
     "value?": TA,

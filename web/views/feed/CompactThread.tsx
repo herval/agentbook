@@ -21,7 +21,7 @@ import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
 import { RunAsk, RunFailed } from "../../components/pipelines/control.tsx";
 import { isRun } from "../../components/pipelines/RunRow.tsx";
-import { AnswerBox, AskBlock, choicesOf, Detail, skippable, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { AnswerBox, AskBlock, choicesOf, Detail, skippable, threadQs, useAnswering, useCovers, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { AskPage } from "../../components/post/AskPage.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -100,6 +100,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
   // One with nothing to answer it with on the row starts open: its answers are there.
   const [open, setOpen] = useState(!a.how);
   const [sending, send] = useAnswering(q.id);
+  const covers = useCovers(q);
   const by = q.post === on.id ? null : (on.guests || []).find((g) => g.id === q.post) || (sub?.id === q.post ? sub : null);
   const after =
     more > 0 ? (
@@ -161,6 +162,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
             Choose a file
           </button>
         ) : null}
+        {a.how && covers ? <span className="muted">{covers}</span> : null}
         {a.open ? (
           <button className={`btn btn--sm${a.how ? "" : " btn--dark"}`} type="button" onClick={() => setOpen(true)}>
             {a.open}

@@ -114,6 +114,8 @@ export interface Question {
   files?: FormFile[];
   // A permission its agent can keep, too ("always"): what that covers, in its agent's words ("recursive delete").
   always?: string | null;
+  // The same for one its agent can keep until its session ends ("session").
+  session?: string | null;
   // The OK for a page routine's version.
   routine?: QuestionRoutine | null;
   // A call to an MCP server's tool that asks first (ab_mcp).
@@ -325,6 +327,8 @@ export interface PermissionEvent {
   behavior: "allow" | "deny";
   // Allowed from now on, for one that can be (Question.always).
   always?: boolean;
+  // Allowed until its agent's session ends (Question.session).
+  session?: boolean;
 }
 export interface AnswerEvent {
   type: "answer";

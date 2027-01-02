@@ -41,7 +41,7 @@ import { forgetTicked, inHand, inScope, oneOf, openTasks, pageById, setUi, taskG
 import { sessionById } from "../../components/worktrees/wips.ts";
 import { ArchiveLaunch } from "../../components/ThreadRow.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
-import { answerQ, choicesOf, threadQs } from "../../components/post/Ask.tsx";
+import { answerQ, choicesOf, threadQs, useCovers } from "../../components/post/Ask.tsx";
 import { PutChips } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
@@ -378,8 +378,14 @@ function BoardAsk({ t }: { t: Thread }) {
           </a>
         )}
       </div>
+      <Covers q={q} />
     </div>
   );
+}
+
+function Covers({ q }: { q: Question }) {
+  const covers = useCovers(q);
+  return covers ? <p className="muted">{covers}</p> : null;
 }
 
 // What it's doing: its latest step while it runs, else what it last said.

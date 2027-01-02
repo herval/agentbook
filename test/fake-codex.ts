@@ -265,10 +265,16 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     const item = { type: "commandExecution", id: `c-${turnId}`, command: "/bin/zsh -lc 'make deploy'", commandActions: [{ type: "unknown", command: "make deploy" }], cwd: t.cwd, status: "inProgress", exitCode: null };
     broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item });
     setStatus({ type: "active", activeFlags: ["waitingOnApproval"] });
-    const r = await ask("item/commandExecution/requestApproval", { threadId: t.id, turnId, itemId: item.id, command: item.command, cwd: t.cwd, reason: "Deploy needs the network", startedAtMs: Date.now() });
+    // "approve commands like it" and "approve the connection": what Codex can remember of a yes, as it offers it.
+    const more = /like it/.test(text)
+      ? { proposedExecpolicyAmendment: ["make", "deploy"], availableDecisions: ["accept", { acceptWithExecpolicyAmendment: { execpolicy_amendment: ["make", "deploy"] } }, "cancel"] }
+      : /the connection/.test(text)
+        ? { reason: null, networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" }, proposedNetworkPolicyAmendments: [{ host: "registry.npmjs.org", action: "allow" }, { host: "registry.npmjs.org", action: "deny" }] }
+        : {};
+    const r = await ask("item/commandExecution/requestApproval", { threadId: t.id, turnId, itemId: item.id, command: item.command, cwd: t.cwd, reason: "Deploy needs the network", startedAtMs: Date.now(), ...more });
     log({ answer: "approval", result: r });
     setStatus({ type: "active", activeFlags: [] });
-    const ok = r?.decision === "accept";
+    const ok = !!r?.decision && r.decision !== "decline" && r.decision !== "cancel";
     broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { ...item, status: ok ? "completed" : "declined", exitCode: ok ? 0 : null } });
     say = ok ? "Deployed." : "Skipped the deploy.";
   }

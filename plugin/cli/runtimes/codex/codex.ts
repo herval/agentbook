@@ -65,6 +65,7 @@ import { createCodexLogs } from "../../log-tokens.ts";
 import { createCommands } from "./commands.ts";
 import { createCodexGoals } from "./goal.ts";
 import { AppError } from "../../../shared/mcp-app-resource.ts";
+import { commandKeeps, type Keeps } from "./keeps.ts";
 import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
 import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, serverIn, settingsOf, stepOf, toolOf, unwrap } from "./items.ts";
@@ -807,15 +808,18 @@ export function createCodex(): Runtime {
     }
     if (!id || !post(id)) return rpc.refuse(m.id, "agentbook doesn't know this thread");
     const key = `x${m.id}`;
-    const ask = (q: { title: string; tool_name: string; detail: string; preview: string; always?: string }) => {
+    const ask = (q: { title: string; tool_name: string; detail: string; preview: string } & Keeps) => {
       requests.set(key, { rpcId: m.id, method: m.method, post: id, params: p });
       ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: key, ...q });
     };
     const reason = p.reason as string;
     switch (m.method) {
       case "item/commandExecution/requestApproval":
-      case "execCommandApproval":
-        return ask({ title: "Allow Shell?", tool_name: "Shell", detail: reason || "Codex wants to run a command.", preview: unwrap(p.command) });
+      case "execCommandApproval": {
+        const { always, session } = commandKeeps(p);
+        const host = (p.networkApprovalContext as { host?: string } | null)?.host;
+        return ask({ title: "Allow Shell?", tool_name: "Shell", detail: reason || (host ? `Codex wants to connect to ${host}.` : "Codex wants to run a command."), preview: unwrap(p.command), ...(always ? { always } : {}), ...(session ? { session } : {}) });
+      }
       case "item/fileChange/requestApproval":
       case "applyPatchApproval": {
         const changes = p.fileChanges ? Object.keys(p.fileChanges as object) :(thread(id).changes?.[p.itemId as string] || []).map((c) => c.path);
@@ -851,7 +855,7 @@ export function createCodex(): Runtime {
     }
   }
 
-  // Allow, Always allow or Deny on one of Codex's approvals, in the words its method answers with.
+  // Allow (once, for this session or always) or Deny on one of Codex's approvals, in the words its method answers with.
   function answerPermission(e: PermissionEvent) {
     const r = requests.get(e.request_id);
     if (!r) return false;
@@ -859,8 +863,8 @@ export function createCodex(): Runtime {
     const yes = e.behavior === "allow";
     if (r.method === "execCommandApproval" || r.method === "applyPatchApproval") rpc.reply(r.rpcId, { decision: yes ? "approved" : "abort" });
     else if (r.method === "item/permissions/requestApproval") rpc.reply(r.rpcId, yes ? { permissions: r.params.permissions || {}, scope: "turn" } : { permissions: {} });
-    else if (r.method === "mcpServer/elicitation/request") rpc.reply(r.rpcId, yes ? { action: "accept", content: {}, ...(e.always ? { _meta: { persist: "always" } } : {}) } : { action: "decline" });
-    else rpc.reply(r.rpcId, { decision: yes ? "accept" : "decline" });
+    else if (r.method === "mcpServer/elicitation/request") rpc.reply(r.rpcId, yes ? { action: "accept", content: {}, ...(e.always || e.session ? { _meta: { persist: e.always ? "always" : "session" } } : {}) } : { action: "decline" });
+    else rpc.reply(r.rpcId, { decision: !yes ? "decline" : e.always ? commandKeeps(r.params).decision : e.session ? "acceptForSession" : "accept" });
     return true;
   }
 

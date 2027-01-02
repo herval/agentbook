@@ -136,6 +136,7 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
     : q.kind === "permission"
     ? [
         { label: "Allow", value: "allow" },
+        ...(q.session ? [{ label: "Allow for this session", value: "session" }] : []),
         ...(q.always ? [{ label: "Always allow", value: "always" }] : []),
         { label: "Deny", value: "deny" },
       ]
@@ -174,6 +175,18 @@ export function useAllowAuto(q: Question | null): boolean {
   return q?.kind === "permission" && !!full && full.mode === "ask" && switchesHere(full) && modesOf(full).includes("auto");
 }
 
+// Where a thread runs, once the page knows: a subthread's or a step's row doesn't say (server/side.ts's ROW).
+const placeOf = (s: Parameters<typeof drivenBy>[0], by?: string) => (by && !s?.rt ? "" : drivenBy(s)?.name || typedIn(s));
+// What a yes its agent can keep covers, which is more than what the card shows: said wherever there's a button for one.
+export function useCovers(q: Question, by?: string): string {
+  const place = placeOf(useThreadRecord(q.post), by);
+  if (q.kind !== "permission") return "";
+  const all = (what: string) => `every “${what}”`;
+  const at = place && ` in ${place}`;
+  if (q.session && q.session === q.always) return `Allow for this session and Always allow cover ${all(q.always)}${at}`;
+  return [q.session && `Allow for this session covers ${all(q.session)}`, q.always && `Always allow covers ${all(q.always)}${at}`].filter(Boolean).join(". ");
+}
+
 // `by`: who asks, by name, where nothing around it says so (a compact row's box, for a guest's or a subthread's).
 // `onPage`: on the web page it's about (extension/card.tsx), where it's answered for this once, and a key, a file or a
 // form goes through agentbook.
@@ -181,10 +194,8 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
   const [sending, send] = useAnswering(q.id);
-  // Where the thread runs, once the page knows: a subthread's or a step's row doesn't say (server/side.ts's ROW).
-  const place = by && !s?.rt ? "" : drivenBy(s)?.name || typedIn(s);
-  // One its agent can keep says what that covers, which is more than the command shown.
-  const covers = q.always ? `Always allow covers every “${q.always}”${place && ` in ${place}`}` : "";
+  const place = placeOf(s, by);
+  const covers = useCovers(q, by);
   const elsewhere = place && s?.rt?.kind !== "background" ? `Also waiting in ${place}` : "";
   const hint = q.default && q.until ? <p className="poll-note">If you don't answer by {clock(q.until)}, it goes with “{q.default}”.</p> : null;
   const answer = (value: string, mode?: Mode) => send({ value, ...(mode ? { mode } : {}) });
@@ -219,6 +230,11 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
           {toAuto && (
             <button className="btn" type="button" data-allow-auto="" title="Allow this, and switch the thread to Auto: it stops asking about steps that aren't risky" onClick={() => answer("allow", "auto")}>
               Allow + Auto
+            </button>
+          )}
+          {q.session && !onPage && (
+            <button className="btn" type="button" onClick={() => answer("session")}>
+              Allow for this session
             </button>
           )}
           {q.always && !onPage && (
