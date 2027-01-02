@@ -2,7 +2,6 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { vaultAsked } from "../../plugin/shared/vault.ts";
@@ -21,6 +20,7 @@ import type { CommandAnswer } from "../storage/relay.ts";
 import type { Avatar, TaskSent } from "../../plugin/shared/types.ts";
 import { accounts, blobs, log, relay, state, storage } from "../core/state.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
+import { bytesIn } from "../core/bytes-in.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere, isElsewhere } from "../core/elsewhere.ts";
 import type { Req, Res } from "../core/http.ts";
@@ -260,33 +260,10 @@ route("PUT", "/api/cli/blobs/:sha", async (req, res, { params }) => {
   const D = deviceOf(req, res);
   if (!D) return;
   if (!/^[0-9a-f]{64}$/.test(params.sha)) return fail(res, 400, "A blob is named by its sha256.");
-  const tooBig = () => fail(res, 413, `That's over ${mbOf(BLOB_MAX)}.`);
-  if (Number(req.headers["content-length"]) > BLOB_MAX) {
-    req.resume();
-    return tooBig();
-  }
   const tmp = blobs.incoming();
-  const h = crypto.createHash("sha256");
-  let size = 0;
-  try {
-    await pipeline(
-      req,
-      new Transform({
-        transform(c: Buffer, _enc, done) {
-          size += c.length;
-          if (size > BLOB_MAX) return done(Object.assign(new Error("too big"), { tooBig: true }));
-          h.update(c);
-          done(null, c);
-        },
-      }),
-      fs.createWriteStream(tmp, { mode: 0o600 }),
-    );
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    if (e.tooBig) return tooBig();
-    return fail(res, 400, `Its bytes didn't all come: ${e.message}`);
-  }
-  if (h.digest("hex") !== params.sha) {
+  const got = await bytesIn(req, tmp);
+  if ("error" in got) return fail(res, got.status, got.error);
+  if (got.sha !== params.sha) {
     fs.rmSync(tmp, { force: true });
     return fail(res, 400, "Its bytes aren't what its name says.");
   }
@@ -317,10 +294,12 @@ route("GET", "/api/cli/blobs/:id", (req, res, { params }) => {
   // machine's files from then never reached a hub once its copy went.
   const sha = /^[0-9a-f]{64}$/.test(params.id) ? params.id : null;
   const own = (x: string) => blobs.sentBy(x, `device:${D.id}`) || (blobs.noMachineOnRecord(x) && blobs.theirs(x, ownerOf(D)?.id) && (D.store.state.files.some((f) => f.blob === x) || D.store.tables.namesBlob(x)));
-  const buf = u && u.owner === ownerOf(D)?.id ? blobs.read(u.sha) : sha && (own(sha) || inGroup(sha)) ? blobs.read(sha) : null;
-  if (!buf) return fail(res, 404, "No such file");
-  res.writeHead(200, { "content-type": "application/octet-stream", "content-length": buf.length, "cache-control": "no-store" });
-  res.end(buf);
+  const sent = u && u.owner === ownerOf(D)?.id ? u.sha : sha && (own(sha) || inGroup(sha)) ? sha : null;
+  const size = sent && blobs.size(sent);
+  if (size == null) return fail(res, 404, "No such file");
+  res.writeHead(200, { "content-type": "application/octet-stream", "content-length": size, "cache-control": "no-store" });
+  // A piece at a time. A machine that hangs up midway asks again.
+  pipeline(fs.createReadStream(blobs.file(sent)), res).catch(() => {});
 });
 route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
   const D = deviceOf(req, res);

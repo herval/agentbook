@@ -3,7 +3,7 @@
 // right. Ported from the old page's groupTimeline, groupAddThread, groupLeft, groupRight, groupTasks and groupWipCard.
 import { useState } from "react";
 import { goalSleeps, goalWord } from "../../../plugin/shared/goals.ts";
-import { pickFile, post } from "../../lib/api.ts";
+import { fitting, pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { artifactsHref } from "../../lib/artifacts.ts";
@@ -33,10 +33,12 @@ import { FeedStream } from "../FeedStream.tsx";
 import { SeeFirst } from "./SeeFirst.tsx";
 import { threadLabelled, threadName } from "../../lib/agents.ts";
 
+// What one request takes (BODY_MAX) as base64, which is a third longer.
+const GROUP_FILE_MAX = 59 * 1024 * 1024;
 // Adding files to it (`dir`: the folder they go in), each as it's read: its threads hear about each.
 export function groupUpload(g: GroupRow, dir = "") {
   pickFile(async (files: File[]) => {
-    for (const file of files) {
+    for (const file of fitting(files, GROUP_FILE_MAX)) {
       const content_base64 = await new Promise<string>((resolve) => {
         const r = new FileReader();
         r.onload = () => resolve(String(r.result).split(",")[1] || "");

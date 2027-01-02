@@ -48,10 +48,17 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
   }
   // Keep bytes someone sent from the page: { id, name, size, sha, type }.
   function upload(buf: Buffer, { name, owner, type = null }: { name: string; owner: string | null; type?: string | null }): Upload {
-    const sha = put(buf, owner);
-    const u: Upload = { id: `u${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`, owner: owner || null, name, size: buf.length, sha, type, at: new Date().toISOString() };
+    return record({ name, owner, size: buf.length, sha: put(buf, owner), type });
+  }
+  function record(f: Omit<Upload, "id" | "at">): Upload {
+    const u: Upload = { id: `u${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`, ...f, owner: f.owner || null, at: new Date().toISOString() };
     tables.addUpload(u);
     return u;
+  }
+  // The same, of bytes that came in to a file (`tmp`, as putFile has it).
+  function uploadFile(tmp: string, { sha, size, name, owner }: { sha: string; size: number; name: string; owner: string | null }): Upload {
+    putFile(tmp, sha, owner);
+    return record({ name, owner, size, sha, type: null });
   }
   const uploadOf = (id: string): Upload | null => tables.upload(String(id || ""));
   const ref = (u: Pick<Upload, "id" | "name" | "size" | "sha" | "type">): FileRef => ({ id: u.id, name: u.name, size: u.size, sha: u.sha, ...(u.type ? { type: u.type } : {}) });
@@ -101,5 +108,5 @@ export function createBlobs({ storage, files }: { storage: Storage; files: Files
   // Whether no machine is on record as having sent these bytes: kept before machines were (only their person, if
   // anyone), so which machine sent them isn't known.
   const noMachineOnRecord = (sha: string): boolean => SHA.test(String(sha)) && !tables.sentByAnotherMachine(String(sha), []);
-  return { put, claim, putFile, incoming: () => files.incoming(), size: (sha: string) => (has(sha) ? files.stat(sha)?.size ?? null : null), upload, uploadOf, uploadsWith, theirs, sentBy, noMachineOnRecord, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
+  return { put, claim, putFile, incoming: () => files.incoming(), size: (sha: string) => (has(sha) ? files.stat(sha)?.size ?? null : null), upload, uploadFile, uploadOf, uploadsWith, theirs, sentBy, noMachineOnRecord, ref, read, has, file, forget, forgetDevices, remove: (sha: string) => has(sha) && files.remove(sha) };
 }

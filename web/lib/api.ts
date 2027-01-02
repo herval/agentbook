@@ -6,7 +6,7 @@ import { inBrowser, onComputer, shell } from "./shell.ts";
 import { getApp } from "./store.ts";
 import { signedOut } from "./session.ts";
 import { errorLine } from "./start-error.ts";
-import { toast, toastAlso } from "./toast.ts";
+import { toast, toastAlso, useUploading } from "./toast.ts";
 
 export type { Reply, Said } from "../../plugin/shared/api.ts";
 import { BODY_MAX, queryUrl } from "../../plugin/shared/api.ts";
@@ -69,15 +69,37 @@ export async function post(url: string, body?: object, { quiet = false }: { quie
   return { ok: res.ok, data };
 }
 
+// Said at the foot of the screen (useUploading) once it has taken a second, as the box is empty by then.
+type Sent = Said & { id?: string; send?: string };
+function sendFile(file: File, params: Record<string, string>): Promise<{ status: number; body: Sent }> {
+  const name = file.name || "pasted.png";
+  return new Promise((resolve, reject) => {
+    // Not fetch, which doesn't say how much has gone.
+    const x = new XMLHttpRequest();
+    const from = Date.now();
+    x.upload.onprogress = (e) => void (Date.now() - from > 1000 && useUploading.setState({ name, part: e.loaded / (e.total || file.size || 1) }, true));
+    x.onload = () => {
+      let body: Sent = {};
+      try {
+        body = JSON.parse(x.responseText) || {};
+      } catch {}
+      resolve({ status: x.status, body });
+    };
+    x.onerror = () => reject(new Error(`Couldn't upload ${name}: the connection dropped.`));
+    x.onloadend = () => useUploading.setState(null, true);
+    x.open("POST", `/api/upload?${new URLSearchParams({ name, ...params })}`);
+    x.send(file);
+  });
+}
+const went = (status: number) => status >= 200 && status < 300;
+
 // Upload a box's attached files as drafts; the message or post they go with picks them up.
 // `machine`: for a new post on another machine, its files go there.
 export async function sendStaged(files: File[], post: string | null, machine?: string): Promise<string[]> {
   const ids = [];
   for (const f of files) {
-    const q = new URLSearchParams({ name: f.name || "pasted.png", draft: "1", ...(post ? { post } : {}), ...(machine ? { machine } : {}) });
-    const res = await fetch(`/api/upload?${q}`, { method: "POST", body: f });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || `Couldn't upload ${f.name}`);
+    const { status, body } = await sendFile(f, { draft: "1", ...(post ? { post } : {}), ...(machine ? { machine } : {}) });
+    if (!went(status)) throw new Error(body.error || `Couldn't upload ${f.name}: agentbook answered HTTP ${status}.`);
     ids.push(body.id);
   }
   return ids;
@@ -85,10 +107,10 @@ export async function sendStaged(files: File[], post: string | null, machine?: s
 
 // Upload a file somewhere (`params` say where); a machine that keeps your passkeys gets it once you sign.
 export async function upload(file: File, params: Record<string, string>): Promise<void> {
-  const q = new URLSearchParams({ name: file.name || "pasted.png", ...params });
-  const res = await fetch(`/api/upload?${q}`, { method: "POST", body: file });
-  const body = await res.json().catch(() => ({}));
-  if (res.status === 428 && body.sign && body.send) {
+  const r = await sendFile(file, params).catch((e: Error) => void toast(e.message));
+  if (!r) return;
+  const { status, body } = r;
+  if (status === 428 && body.sign && body.send) {
     try {
       await post(body.send, { signed: { envelope: body.sign, sig: await signCommand(body.sign, body.keys, body.session, body.signs_for) } });
     } catch (e) {
@@ -96,15 +118,15 @@ export async function upload(file: File, params: Record<string, string>): Promis
     }
     return;
   }
-  if (!res.ok) toast(body.error || "Upload failed");
+  if (!went(status)) toast(body.error || `Couldn't upload ${file.name}: agentbook answered HTTP ${status}.`);
 }
 
 // The ones small enough to send. One that isn't is refused here, with its size: sent, it would leave the box and never
-// arrive, with no answer to say so.
-export function fitting(files: File[]): File[] {
-  const over = files.filter((f) => f.size > BODY_MAX);
-  if (over.length) toast(`Couldn't attach ${over.map((f) => `${f.name} (${kb(f.size)})`).join(" and ")}: the limit is ${BODY_MAX / 1048576} MB.`);
-  return files.filter((f) => f.size <= BODY_MAX);
+// arrive. `max`: what its place takes, else what the server does.
+export function fitting(files: File[], max = getApp().auth?.upload_max || BODY_MAX): File[] {
+  const over = files.filter((f) => f.size > max);
+  if (over.length) toast(`Couldn't attach ${over.map((f) => `${f.name} (${kb(f.size)})`).join(" and ")}: the limit is ${kb(max).replace(".0 ", " ")}.`);
+  return files.filter((f) => f.size <= max);
 }
 
 export function pickFile(cb: (f: File) => void, accept?: string): void;

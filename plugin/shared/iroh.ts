@@ -63,6 +63,8 @@ export interface IrohInit {
   body?: string | Uint8Array | AsyncIterable<Uint8Array>;
   duplex?: "half";
   signal?: AbortSignal;
+  // Answer as soon as the answer begins, its body to be read as it comes (a file of gigabytes), not once it's all here.
+  stream?: boolean;
 }
 // A stream from another machine, as the page's HTTP server gets it: `irohKey` is that machine's key, as the
 // connection proved it.
@@ -368,16 +370,26 @@ export async function makeIroh({ key, admit, log, serve, how, restarted, bound, 
         reject(e);
       };
       const req = http.request({ method: init.method || "GET", path: u.pathname + u.search, headers: { ...init.headers, host: IROH_HOST }, createConnection: () => sock }, (res) => {
+        const answer = (body: Buffer | ReadableStream | null) => {
+          const status = res.statusCode || 502;
+          const headers = new Headers();
+          for (const [name, v] of Object.entries(res.headers)) for (const one of Array.isArray(v) ? v : v == null ? [] : [v]) headers.append(name, String(one));
+          resolve(new Response(status === 204 || status === 304 ? null : (body as ConstructorParameters<typeof Response>[0]), { status, headers }));
+        };
+        if (init.stream) {
+          settle();
+          const late = () => void res.destroy(Object.assign(new Error("it didn't all come in time"), { name: "TimeoutError" }));
+          signal?.addEventListener("abort", late, { once: true });
+          res.on("close", () => signal?.removeEventListener("abort", late));
+          return answer(Readable.toWeb(res) as unknown as ReadableStream);
+        }
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
         res.on("error", (e) => fail(reset(e)));
         res.on("end", () => {
           if (settled) return;
           settle();
-          const status = res.statusCode || 502;
-          const headers = new Headers();
-          for (const [name, v] of Object.entries(res.headers)) for (const one of Array.isArray(v) ? v : v == null ? [] : [v]) headers.append(name, String(one));
-          resolve(new Response(status === 204 || status === 304 ? null : Buffer.concat(chunks), { status, headers }));
+          answer(Buffer.concat(chunks));
         });
       });
       req.on("error", (e) => fail(e.name === "TimeoutError" ? e : reset(e)));

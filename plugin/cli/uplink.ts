@@ -12,6 +12,9 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { BLOB_MAX, sendMs } from "../shared/blob-size.ts";
 import { sha256File } from "../shared/hash.ts";
 import { COMMANDS, opTo, OPS, PROTOCOL, takenFields } from "../shared/protocol.ts";
@@ -153,6 +156,9 @@ export interface Transport {
   // Of these sha256s, the bytes its server doesn't keep as this machine's person's.
   blobsMissing?(shas: string[]): Promise<string[]>;
   blobGet?(id: string): Promise<Buffer | null>;
+  // The same into a file, as they come: a video of gigabytes is never in memory. `size`: how many, which says how long
+  // they may take.
+  blobInto?(id: string, file: string, size?: number): Promise<void>;
   owner?: string | null;
   prefs?: Prefs | null;
   latest?: string | null;
@@ -778,6 +784,7 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
       if (!buf) throw Object.assign(new Error(`${ref.name} isn't on the server any more`), { status: 410 });
       return buf;
     },
+    blobInto: (ref: { id: string; size?: number }, file: string) => transport.blobInto(ref.id, file, ref.size),
     // `waiting`: changes not sent up yet (some stay on the machine, and only count until they're looked at).
     tryAgain,
     status: () => ({ server: transport.name, connected, error, waiting: Math.max(0, store.state.seq - scanned), cursor, seq: store.state.seq, scanned, ...(gap ? { gap } : {}), ...(blocked ? { blocked } : {}), ...(parked ? { parked } : {}), ...(signedOut ? { signed_out: signedOut, signed_out_tried: triedAt } : {}), ...(leftOut.size ? { too_big: { count: leftOut.size, last: [...leftOut.values()].at(-1) } } : {}), ...(sendsBytes ? { peer, bytes_whole: bytesWhole } : {}) }),
@@ -786,7 +793,7 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
 
 // Over HTTP, to a server elsewhere, with this machine's device token. `fetch`: what carries each call, when it isn't
 // TCP (irohTransport), and `name` what the uplink calls it then.
-type Fetch = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array | AsyncIterable<Uint8Array>; duplex?: "half"; signal?: AbortSignal }) => Promise<Response>;
+type Fetch = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array | AsyncIterable<Uint8Array>; duplex?: "half"; signal?: AbortSignal; stream?: boolean }) => Promise<Response>;
 // `token`: the machine's device token there; null over iroh, where the connection says which machine is calling.
 export function httpTransport({ url, token, timeout = 30e3, fetch = globalThis.fetch, name }: { url: string; token: string | null; timeout?: number; fetch?: Fetch; name?: string }): Transport {
   const base = String(url).replace(/\/$/, "");
@@ -806,6 +813,11 @@ export function httpTransport({ url, token, timeout = 30e3, fetch = globalThis.f
     if (!r.ok) throw Object.assign(new Error(data.error || `the server answered HTTP ${r.status}`), { status: r.status, data });
     return data;
   }
+  const blob = async (id: string, size = 0, stream = false) => {
+    const r = await fetch(`${base}/api/cli/blobs/${encodeURIComponent(id)}`, { headers: auth, signal: AbortSignal.timeout(sendMs(size)), ...(stream ? { stream } : {}) });
+    if (!r.ok) throw Object.assign(new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`), { status: r.status });
+    return r;
+  };
   const t: Transport = {
     name: shown,
     hello: (b) => call("POST", "/hello", b),
@@ -830,11 +842,8 @@ export function httpTransport({ url, token, timeout = 30e3, fetch = globalThis.f
       if (!r.ok) throw Object.assign(new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`), { status: r.status });
     },
     blobsMissing: async (shas) => ((await call("POST", "/blobs/missing", { shas })) as { missing?: string[] }).missing || [],
-    blobGet: async (id) => {
-      const r = await fetch(`${base}/api/cli/blobs/${encodeURIComponent(id)}`, { headers: auth, signal: AbortSignal.timeout(300e3) });
-      if (!r.ok) throw Object.assign(new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`), { status: r.status });
-      return Buffer.from(await r.arrayBuffer());
-    },
+    blobGet: async (id) => Buffer.from(await (await blob(id)).arrayBuffer()),
+    blobInto: async (id, file, size) => pipeline(Readable.fromWeb((await blob(id, size, true)).body as NodeReadableStream), fs.createWriteStream(file, { mode: 0o600 })),
   };
   return t;
 }

@@ -10,8 +10,9 @@ import type { PageType } from "./artifact-type.ts";
 import type { Term } from "./search.ts";
 import type { AvatarBird } from "./avatar-birds.ts";
 
-// The most a request may bring, a file you attach included: what the server and the machine's own address take, and what a
-// page checks before it sends one.
+// The most a request may bring at once, which the server and the machine's own address read whole. A file you attach goes
+// a piece at a time and may be bigger (blob-size.ts): a server says how big as you sign in, and one from before that
+// takes this much.
 export const BODY_MAX = 80 * 1024 * 1024;
 
 // What the server answers a POST with (post), whatever the route: why not, what it made, and how something sent to a

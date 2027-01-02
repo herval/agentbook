@@ -284,7 +284,7 @@ try {
   check(toAlpha.ask?.status === 428 && toAlpha.ask.sign?.kind === "post.deliver", `then a message from beta's page to alpha's thread asks your passkey there to sign it: alpha took beta's page's passkeys by itself (${toAlpha.ask?.status} ${toAlpha.ask?.error || ""})`);
   check(toAlpha.final?.status === 200, `and signed on beta's page, alpha takes it (${toAlpha.final?.status} ${toAlpha.final?.error || ""})`);
   // A file sent with it is kept on beta's page, where it was uploaded: alpha fetches it from there, not from its own.
-  const shot = crypto.randomBytes(2048);
+  const shot = crypto.randomBytes(3 << 20);
   const filesOn = (name: string) => fs.readdirSync(path.join(BASE, name, "cli", "files"), { recursive: true }).map((f) => path.join(BASE, name, "cli", "files", String(f)));
   const hasShot = (name: string) => filesOn(name).some((f) => fs.statSync(f).isFile() && fs.readFileSync(f).equals(shot));
   const upload = async (name: string) => (await (await call(B, `/api/upload?name=${name}&draft=1`, { method: "POST", body: shot })).json()) as Json;

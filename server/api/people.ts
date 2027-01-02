@@ -15,6 +15,7 @@ import { tidyApps } from "./app-data.ts";
 import type { IncomingMessage } from "node:http";
 import type { User } from "../accounts.ts";
 import type { Prefs, Preset } from "../../plugin/shared/types.ts";
+import { BLOB_MAX } from "../../plugin/shared/blob-size.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { bookOf, presetNameFrom, samePreset, samePresetName } from "../../plugin/shared/presets.ts";
 import { isListed } from "../../plugin/shared/runtimes.ts";
@@ -66,7 +67,7 @@ const pagePersonOnly = (req: Viewer, res: Res) => (isPagePerson(req) ? true : vo
 // the relay (`relay`: its own page, where the account's machines are), and is the only one who does. A page whose machine isn't logged in has nobody to sign in.
 route("GET", "/api/auth/me", (req, res) => {
   const user = accounts.sessionUser(cookieToken(req));
-  ok(res, { user, ...(user ? { prefs: prefsOf(user.id), presets: presetsOf(user.id), acct: ACCOUNT?.account ?? null } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
+  ok(res, { user, ...(user ? { prefs: prefsOf(user.id), presets: presetsOf(user.id), acct: ACCOUNT?.account ?? null, upload_max: BLOB_MAX } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
 });
 
 // A phone or a Mac with the app that signs out gets no notifications until it signs in again.

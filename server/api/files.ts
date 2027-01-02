@@ -5,6 +5,7 @@ import { fileOf, outOfMemory } from "../../plugin/shared/store.ts";
 import { PREVIEW_URL } from "../config.ts";
 import { accounts, blobs, relay, state } from "../core/state.ts";
 import { PREVIEW_HOST, fail, ok, readBody, route, safeName } from "../core/http.ts";
+import { bytesIn } from "../core/bytes-in.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { Answer, MediaAnswer, SignedBody } from "../core/types.ts";
 import type { Device } from "../relay.ts";
@@ -19,33 +20,41 @@ import { fileUnderPost } from "./feed-posts.ts";
 // Files you send: to a post (?post=), as the answer to a file question (?question=), or attached to a message or a
 // post you haven't sent yet (?draft=1). They're kept here, and the machine they're for fetches them.
 route("POST", "/api/upload", async (req, res, { query }) => {
-  const buf = await readBody(req, true);
+  const tmp = blobs.incoming();
+  const got = await bytesIn(req, tmp);
+  if ("error" in got) return fail(res, got.status, got.error);
   const name = safeName(query.get("name"));
-  const qid = query.get("question");
-  if (qid) {
-    const r = relay.resolve(qid);
-    const q = r && r.D.store.state.questions.find((x) => x.id === r.local);
-    if (!q || q.answered || !isOwner(req, r.D)) return fail(res, 409, "That question is no longer open");
-    const up = blobs.upload(buf, { name, owner: req.user.id });
-    const args = { post: q.post, qid: q.id, file: blobs.ref(up), user: viewerName(req) };
-    // A machine that keeps your passkeys takes it signed: kept here meanwhile, it goes once it is (/api/signed).
-    const need = toSign(r.D, "post.answer", args, viewerName(req), 20e3);
-    if (need) return fail(res, 428, `${r.D.name} takes this only signed with your passkey.`, { ...toSignFor(req, r.D, need), send: "/api/signed", id: up.id });
-    const a = (await relay.command(r.D, "post.answer", args, { by: viewerName(req), wait: 20e3 })) as Answer;
+  const keep = () => blobs.uploadFile(tmp, { ...got, name, owner: req.user.id });
+  try {
+    const qid = query.get("question");
+    if (qid) {
+      const r = relay.resolve(qid);
+      const q = r && r.D.store.state.questions.find((x) => x.id === r.local);
+      if (!q || q.answered || !isOwner(req, r.D)) return fail(res, 409, "That question is no longer open");
+      const up = keep();
+      const args = { post: q.post, qid: q.id, file: blobs.ref(up), user: viewerName(req) };
+      // A machine that keeps your passkeys takes it signed: kept here meanwhile, it goes once it is (/api/signed).
+      const need = toSign(r.D, "post.answer", args, viewerName(req), 20e3);
+      if (need) return fail(res, 428, `${r.D.name} takes this only signed with your passkey.`, { ...toSignFor(req, r.D, need), send: "/api/signed", id: up.id });
+      const a = (await relay.command(r.D, "post.answer", args, { by: viewerName(req), wait: 20e3 })) as Answer;
+      if (a?.error && a.status) return fail(res, a.status, a.error);
+      return ok(res, { id: up.id, ...(a?.queued ? { queued: a.queued, waiting: r.D.name } : {}) });
+    }
+    if (query.get("draft") === "1") return ok(res, { id: keep().id });
+    const p = postOr404(req, res, query.get("post"), "own");
+    if (!p) return;
+    if (p.s.state === "done") return fail(res, 409, "This thread has ended.");
+    const up = keep();
+    const args = { post: p.local, files: [blobs.ref(up)], bare: true };
+    const need = toSign(p.D, "post.deliver", args, viewerName(req), 20e3);
+    if (need) return fail(res, 428, `${p.D.name} takes this only signed with your passkey.`, { ...toSignFor(req, p.D, need), send: "/api/signed", id: up.id });
+    const a = (await relay.command(p.D, "post.deliver", args, { by: viewerName(req), wait: 20e3 })) as Answer;
     if (a?.error && a.status) return fail(res, a.status, a.error);
-    return ok(res, { id: up.id, ...(a?.queued ? { queued: a.queued, waiting: r.D.name } : {}) });
+    ok(res, { id: up.id, ...(a?.queued ? { queued: a.queued, waiting: p.D.name } : {}) });
+  } finally {
+    // Still there when nothing took it: a question that closed, a thread that ended.
+    fs.rmSync(tmp, { force: true });
   }
-  if (query.get("draft") === "1") return ok(res, { id: blobs.upload(buf, { name, owner: req.user.id }).id });
-  const p = postOr404(req, res, query.get("post"), "own");
-  if (!p) return;
-  if (p.s.state === "done") return fail(res, 409, "This thread has ended.");
-  const up = blobs.upload(buf, { name, owner: req.user.id });
-  const args = { post: p.local, files: [blobs.ref(up)], bare: true };
-  const need = toSign(p.D, "post.deliver", args, viewerName(req), 20e3);
-  if (need) return fail(res, 428, `${p.D.name} takes this only signed with your passkey.`, { ...toSignFor(req, p.D, need), send: "/api/signed", id: up.id });
-  const a = (await relay.command(p.D, "post.deliver", args, { by: viewerName(req), wait: 20e3 })) as Answer;
-  if (a?.error && a.status) return fail(res, a.status, a.error);
-  ok(res, { id: up.id, ...(a?.queued ? { queued: a.queued, waiting: p.D.name } : {}) });
 });
 // A file you sent, signed after the fact (the 428 its upload answered): to the machine of yours it's signed for.
 route("POST", "/api/signed", async (req, res) => {

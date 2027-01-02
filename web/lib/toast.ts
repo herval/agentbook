@@ -21,4 +21,6 @@ export function toastAlso(message: string) {
   const now = useToast.getState().toast;
   toast(now && Date.now() - shown < 400 ? `${now.message} ${message}` : message, now && Date.now() - shown < 400 ? now.action : undefined);
 }
+// The file on its way up (sendFile, lib/api.ts), and how much of it has gone. A toast goes in front of it.
+export const useUploading = create<{ name: string; part: number } | null>(() => null);
 export const hideToast = () => useToast.setState({ toast: null });

@@ -18,7 +18,8 @@ let claudeDir = "";
 const t = await start("job-reply", 7860, 25, (home) => {
   H = hermesHome(home, path.join(home, "dev", "app"));
   fs.mkdirSync((claudeDir = path.join(home, "fake-claude")));
-  return { AGENTBOOK_MACHINE: "tower", FAKE_CLAUDE_DIR: claudeDir, ...H.env };
+  // 100 MB is the most you can attach here, rather than 2 GB, so one over it can be tried.
+  return { AGENTBOOK_BLOB_MAX: String(100 * 1024 * 1024), AGENTBOOK_MACHINE: "tower", FAKE_CLAUDE_DIR: claudeDir, ...H.env };
 });
 const claudeCalls = () => (fs.existsSync(path.join(claudeDir, "calls.jsonl")) ? fs.readFileSync(path.join(claudeDir, "calls.jsonl"), "utf8").split("\n") : []);
 try {
@@ -161,18 +162,29 @@ try {
   await tab.js(`(() => { HTMLInputElement.prototype.click = function () { window.pickerFor = new WeakRef(this); }; document.querySelector(${JSON.stringify(`${postForm(brief.id)} [aria-label="Attach files"]`)}).click(); })()`);
   await tab.cdp("HeapProfiler.collectGarbage");
   check(await tab.js("!!window.pickerFor?.deref()"), "the file input is kept while its picker is open");
-  // (With them, one over what a request may bring, which the box refuses.)
-  await tab.js(`(() => { const input = window.pickerFor?.deref(); if (!input) return; const d = new DataTransfer(); d.items.add(new File([new Uint8Array(81 * 1024 * 1024)], "film.mov", { type: "video/quicktime" })); d.items.add(new File(["clip"], "clip.mp4", { type: "video/mp4" })); d.items.add(new File(["%PDF-1.4"], "plan.pdf", { type: "application/pdf" })); input.files = d.files; input.dispatchEvent(new Event("change")); })()`);
+  // (The video is over what one request brings at once, 80 MB. With them, one over the limit, which the box refuses.)
+  await tab.js(`(() => { const input = window.pickerFor?.deref(); if (!input) return; const d = new DataTransfer(); d.items.add(new File([new Uint8Array(101 * 1024 * 1024)], "film.mov", { type: "video/quicktime" })); d.items.add(new File([new Uint8Array(90 * 1024 * 1024)], "clip.mp4", { type: "video/mp4" })); d.items.add(new File(["%PDF-1.4"], "plan.pdf", { type: "application/pdf" })); input.files = d.files; input.dispatchEvent(new Event("change")); })()`);
   const chips = () => tab.js(`[...document.querySelectorAll(${JSON.stringify(`${postForm(brief.id)} .staged-file b`)})].map((b) => b.textContent).join()`);
   check(await until(async () => (await chips()) === "clip.mp4,plan.pdf", 5e3), "a video and a PDF picked there are on the box", String(await chips()));
-  check(await tab.js(`document.body.innerText.includes("Couldn't attach film.mov (81.0 MB): the limit is 80 MB.")`), "and one too big to send isn't, with its size and the limit said");
+  check(await tab.js(`document.body.innerText.includes("Couldn't attach film.mov (101.0 MB): the limit is 100 MB.")`), "and one too big to send isn't, with its size and the limit said");
   await tab.cdp("HeapProfiler.collectGarbage");
   check(await tab.js("!window.pickerFor?.deref()"), "and the input is let go");
   await tab.click(postWords(brief.id));
   await tab.type("Use these two");
   await tab.shot("post-picked");
+  // On a slow line, 9 seconds of it: the box is empty at once, and how far the video has come is at the foot of the screen,
+  // once the refusal there has gone.
+  await tab.cdp("Network.enable");
+  await tab.cdp("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 10 * 1024 * 1024 });
   await tab.key("Enter");
-  check(await until(async () => ((await thread("cli_1")).messages || []).some((m: { text: string; files?: { name: string }[] }) => m.text === "Use these two" && m.files?.map((f) => f.name).join() === "clip.mp4,plan.pdf")), "and go to the thread with the words");
+  const uploading = () => tab.js(`document.querySelector(".toast")?.textContent || ""`);
+  check(await until(async () => /^Uploading clip\.mp4: [1-9]\d?%$/.test(String(await uploading())), 10e3), "while the video goes up, the page says how much of it has gone", String(await uploading()));
+  await tab.shot("post-uploading");
+  await tab.cdp("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  check(await until(async () => ((await thread("cli_1")).messages || []).some((m: { text: string; files?: { name: string }[] }) => m.text === "Use these two" && m.files?.map((f) => f.name).join() === "clip.mp4,plan.pdf"), 30e3), "and go to the thread with the words");
+  check(await until(async () => !/^Uploading/.test(String(await uploading()))), "and the page says no more of them", String(await uploading()));
+  const clip = ((await thread("cli_1")).messages || []).flatMap((m: { files?: { name: string; size: number; url: string }[] }) => m.files || []).find((f: { name: string }) => f.name === "clip.mp4");
+  check(clip?.size === 90 * 1024 * 1024, "the whole video", JSON.stringify(clip));
   check(await until(() => tab.js(`[...document.querySelectorAll(".fp-said .cmt")].some((c) => c.textContent.includes("Use these two") && c.textContent.includes("clip.mp4") && c.textContent.includes("plan.pdf"))`), 8e3), "and show under the post");
   await tab.shot("post-files");
 

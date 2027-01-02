@@ -1084,6 +1084,11 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     const spec = COMMANDS[kind] || READS[kind];
     return spec?.expires ? spec.expires * EXPIRES_SCALE : wait;
   };
+  // How much longer one with files is waited for: its machine fetches them first, at 10 MB/s or more.
+  const filesMs = (args: Record<string, unknown> | null): number => {
+    const sizes = [args?.file, ...(Array.isArray(args?.files) ? args.files : [])].map((f) => Number(f?.size ?? f?.file?.size) || 0);
+    return sizes.reduce((n, size) => n + size, 0) / 10_000;
+  };
   // Send a command: it waits for the machine (or until it expires), and resolves with what the machine answered,
   // or { queued: cid } when `wait` runs out first. `by`: the username of the person who did it (a machine's gate
   // does what steers it only for its owner).
@@ -1130,7 +1135,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
           return resolve({ error: online(D) ? `${D.name} didn't answer in time.` : `${D.name} is off.`, status: online(D) ? 504 : 503, offline: !online(D) });
         }
         resolve({ queued: cid, offline: !online(D) });
-      }, Math.max(0, wait));
+      }, Math.max(0, wait) + filesMs(args));
       D.pending.set(cid, { resolve, timer });
     });
   }

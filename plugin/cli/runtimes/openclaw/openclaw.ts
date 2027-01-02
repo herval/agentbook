@@ -1396,18 +1396,22 @@ export function createOpenClaw(history?: ProviderRuns, machine = os.hostname()):
     const attachments = [];
     const left = [];
     for (const f of files) {
+      const mimeType = MIME[path.extname(f.name).slice(1).toLowerCase()] || "application/octet-stream";
+      const picture = mimeType.startsWith("image/");
       let buf;
       try {
+        // Looked at before it's read: a video may be gigabytes.
+        if (fs.statSync(f.path).size > (picture ? 6 << 20 : 20 << 20)) {
+          left.push(`${f.name} (OpenClaw takes ${picture ? "pictures up to 6 MB" : "files up to 20 MB"})`);
+          continue;
+        }
         buf = fs.readFileSync(f.path);
       } catch {
         left.push(`${f.name} (it's gone from agentbook)`);
         continue;
       }
-      const mimeType = MIME[path.extname(f.name).slice(1).toLowerCase()] || "application/octet-stream";
-      const picture = mimeType.startsWith("image/");
       const content = buf.toString("base64");
-      if (buf.length > (picture ? 6 << 20 : 20 << 20)) left.push(`${f.name} (OpenClaw takes ${picture ? "pictures up to 6 MB" : "files up to 20 MB"})`);
-      else if (content.length > room) left.push(`${f.name} (${gw ? "it's more than OpenClaw takes in one message" : "it's too big to send through the openclaw command; connect agentbook to the gateway to send it"})`);
+      if (content.length > room) left.push(`${f.name} (${gw ? "more than OpenClaw takes in one message" : "too big for the openclaw command; connect agentbook to the gateway for bigger files"})`);
       else {
         room -= content.length;
         attachments.push({ type: picture ? "image" : "file", mimeType, fileName: f.name, content, sizeBytes: buf.length });

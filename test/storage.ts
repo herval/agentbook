@@ -2,6 +2,7 @@
 // agentbook's database: importing an events.jsonl from before it, surviving a kill between checkpoints,
 // and keeping files in their own folder. Run: node test/storage.ts
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +16,7 @@ const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-storage-"));
 const FILES = path.join(HOME, "elsewhere", "files");
 const PORT = testPort(4600);
 const URL = `http://127.0.0.1:${PORT}`;
-const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_FILES: FILES, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CHECKPOINT_MS: "60000", AGENTBOOK_CLAUDE: "/usr/bin/false" };
+const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_FILES: FILES, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CHECKPOINT_MS: "60000", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_BLOB_MAX: String(100 << 20) };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL"]) delete env[k];
 
 let failures = 0;
@@ -80,6 +81,23 @@ try {
   check(moved.length === 2 && xcode && !xcode.done && xcode.posts[0]?.post === "old-1" && xcode.at === at && oldPr?.done && oldPr.done_at === at, "agents' to-dos from before become the owner's tasks, as they were, linked to their posts");
   check(fs.readdirSync(FILES).some((f) => f.endsWith("notes.txt")) && !fs.existsSync(path.join(HOME, "cli", "files", fs.readdirSync(FILES)[0] || "x")), "files go to the folder AGENTBOOK_FILES names");
   check((await (await call(`/api/files/${up.id}`)).text()) === "some notes", "and download from there");
+
+  // A long video, over what one request brings at once (80 MB), goes to its thread's machine whole. One over the limit
+  // is refused with an answer, whether its size was said first or not, and leaves nothing behind.
+  const film = crypto.randomBytes(90 << 20);
+  const sent = await call("/api/upload?draft=1&name=film.mov", { method: "POST", body: film });
+  const filmId = ((await sent.json()) as { id?: string }).id;
+  const told = await post("/api/sessions/new-1/messages", { text: "watch this", files: [filmId] });
+  const kept = fs.readdirSync(FILES).find((f) => f.endsWith("film.mov"));
+  check(sent.status === 200 && told.ok && kept && crypto.createHash("sha256").update(fs.readFileSync(path.join(FILES, kept))).digest("hex") === crypto.createHash("sha256").update(film).digest("hex"), `a video of 90 MB goes to its thread whole (${sent.status} ${told.error || ""})`);
+  const over = await call("/api/upload?draft=1&name=over.mov", { method: "POST", body: Buffer.alloc(101 << 20) });
+  const why = ((await over.json()) as { error?: string }).error;
+  check(over.status === 413 && why === "Too big: the limit is 100 MB.", `one over the limit is refused (${over.status} ${why})`);
+  const pieces = new ReadableStream({ start: (c) => { for (let i = 0; i < 101; i++) c.enqueue(new Uint8Array(1 << 20)); c.close(); } });
+  const unsaid = await call("/api/upload?draft=1&name=over.mov", { method: "POST", body: pieces, duplex: "half" } as object);
+  check(unsaid.status === 413, `and so is one that didn't say its size (${unsaid.status})`);
+  const left = (fs.readdirSync(HOME, { recursive: true }) as string[]).filter((f) => path.basename(f).startsWith(".incoming-"));
+  check(!left.length, `with nothing left of them (${left.join()})`);
 
   // Account settings (server-only store state) survive a checkpoint and clean restart.
   const setPrefs = await post("/api/me/prefs", { auto_archive: true, agent_thread_titles: true, theme: "courier" });

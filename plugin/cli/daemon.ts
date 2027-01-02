@@ -685,14 +685,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   const safeName = (name) => path.basename(String(name || "file")).replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
 
+  const storedName = (name: string) => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safeName(name)}`;
   function storeFile(buf, name) {
-    const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safeName(name)}`;
+    const stored = storedName(name);
     store.files.write(stored, buf);
     return stored;
   }
   // A file on this machine, copied into its files folder (a piece at a time: a video of gigabytes isn't read whole).
   function storeFileFrom(from: string, name: string) {
-    const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}-${safeName(name)}`;
+    const stored = storedName(name);
     store.files.copyIn(from, stored);
     return stored;
   }
@@ -4518,20 +4519,30 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const ids = [];
     for (const ref of list) {
       if (!fileOf(state, ref.id)) {
-        const buf = await fetchBlob(ref, from);
         const name = safeName(ref.name);
-        commit({ t: "file.add", fid: ref.id, post, from: "human", name, title: name, size: buf.length, stored: storeFile(buf, name), blob: ref.sha || null, ...more });
+        // Into a file as it comes, then moved in: a video of gigabytes is never in memory, and is there whole or not at all.
+        const tmp = store.files.incoming();
+        try {
+          await fetchesFrom(from).blobInto(ref, tmp);
+          const size = fs.statSync(tmp).size;
+          const stored = storedName(name);
+          store.files.takeIn(tmp, stored);
+          commit({ t: "file.add", fid: ref.id, post, from: "human", name, title: name, size, stored, blob: ref.sha || null, ...more });
+        } finally {
+          fs.rmSync(tmp, { force: true });
+        }
       }
       ids.push(ref.id);
     }
     return ids;
   }
-  async function fetchBlob(ref, from: { peer?: string } = {}) {
+  const fetchBlob = async (ref, from: { peer?: string } = {}) => fetchesFrom(from).blob(ref);
+  function fetchesFrom(from: { peer?: string }) {
     const there = from.peer ? peerUplinkOf(from.peer) : null;
     if (from.peer && !there?.blob) throw Object.assign(new Error(`this machine can't fetch files from ${from.peer}'s page now`), { status: 502 });
     const u = there || uplink;
     if (!u?.blob) throw Object.assign(new Error("this machine can't fetch files from its server"), { status: 502 });
-    return u.blob(ref);
+    return u;
   }
 
   // A message from you, with any files you attached. On an ended post, it resumes the conversation; while that

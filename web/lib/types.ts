@@ -465,6 +465,8 @@ export interface AuthInfo {
   // (its page, where the account's machines are).
   account?: boolean;
   acct?: string | null;
+  // The biggest file you can attach, in bytes (fitting, lib/api.ts). A server from before it says none.
+  upload_max?: number;
   relay?: { url: string } | null;
   // Nobody has signed in to it yet: the machine was just put on the account, its person signed in on the relay's
   // page a moment ago, and the page goes straight on to signing them in here (SignIn.tsx).

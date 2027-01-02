@@ -42,7 +42,7 @@ export const model = (m: string | null | undefined): string => {
   return x ? `${x[1][0].toUpperCase()}${x[1].slice(1)} ${x[2]}.${x[3]}` : m || "";
 };
 export const tokens = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n || 0));
-export const kb = (n: number): string => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+export const kb = (n: number): string => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 export const ext = (name: string): string => (String(name || "").split(".").pop() || "").slice(0, 4).toUpperCase();
 
 // An agent on another machine is "laptop~claude"; it looks like Claude, and says which machine.

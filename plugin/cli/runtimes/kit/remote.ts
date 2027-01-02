@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { HOME } from "../../../lib/common.ts";
+import { BODY_MAX } from "../../../shared/api.ts";
 import { prOfUrl, prUrl } from "../../../shared/prs.ts";
 import type { RuntimeContext, RuntimeRow } from "../runtime.ts";
 
@@ -173,12 +174,14 @@ export interface Attached {
   name?: string;
   path: string;
 }
-// A thread's files as bytes, for a vendor that keeps its own copy: those it can read, and the names of those it can't.
+// A thread's files as bytes, for a vendor that keeps its own copy: those it can read, and the names of those it can't, or
+// that are too big to hold here (BODY_MAX).
 export function filesOn(files: Attached[]) {
   const ready = [];
   const missed = [];
   for (const f of files || []) {
     try {
+      if (fs.statSync(f.path).size > BODY_MAX) throw new Error("too big");
       ready.push({ name: f.name || path.basename(f.path), bytes: fs.readFileSync(f.path) });
     } catch {
       missed.push(f.name || path.basename(String(f.path)));
